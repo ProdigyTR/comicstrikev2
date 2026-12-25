@@ -21,7 +21,7 @@ function markTexture(label, name, color) {
   g.fillStyle = color;
   g.fill();
   g.lineWidth = 10;
-  g.strokeStyle = '#141414';
+  g.strokeStyle = '#3a2a35';
   g.stroke();
   g.font = '58px Bangers, Impact, sans-serif';
   g.textAlign = 'center';

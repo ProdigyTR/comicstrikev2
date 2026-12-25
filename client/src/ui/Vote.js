@@ -14,6 +14,7 @@ export class Vote {
     this.hud = hud;
     this.state = null;
     this.timer = null;
+    game.vote = this;
 
     net.on(MSG.VOTE_STATE, (s) => this.onState(s));
     $('vote-yes').addEventListener('click', () => this.cast(true));
@@ -27,6 +28,13 @@ export class Vote {
       },
       true,
     );
+  }
+
+  /** Maçtan çıkıldı / bağlantı koptu: panel ve sayaç sonraki maça kalmasın */
+  clear() {
+    this.state = null;
+    clearInterval(this.timer);
+    $('vote').classList.add('hidden');
   }
 
   get voted() {
@@ -45,9 +53,7 @@ export class Vote {
   onState(s) {
     const box = $('vote');
     if (!s.active) {
-      this.state = null;
-      clearInterval(this.timer);
-      box.classList.add('hidden');
+      this.clear();
       if (this.game.active && s.result) {
         this.hud.flagNotice(s.result === 'restart' ? 'MAÇ BAŞTAN BAŞLIYOR!' : 'OYLAMA REDDEDİLDİ', s.result === 'restart' ? 'good' : 'bad');
       }

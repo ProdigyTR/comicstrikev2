@@ -148,11 +148,9 @@ export function simulateGrenade(o, v, ms, solids) {
 
 // ---------------- Yay okları ----------------
 
-/** Haritada tam gerilmiş okun hızı (m/s): düz zeminde en uzun menzil = köşegen × ARROW.RANGE_K (45°'de R = v²/g) */
-export function bowSpeed(map) {
-  const b = map.bounds;
-  const longest = Math.hypot(b.x * 2, b.z * 2);
-  return Math.sqrt(longest * ARROW.RANGE_K * ARROW.GRAVITY);
+/** Tam gerilmiş okun hızı (m/s): her haritada aynı */
+export function bowSpeed() {
+  return ARROW.SPEED;
 }
 
 /** Germe oranından (0..1) okun güç çarpanı (en az MIN_POWER) */

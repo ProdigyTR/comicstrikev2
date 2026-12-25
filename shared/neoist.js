@@ -26,6 +26,8 @@ const C = {
   steel: '#77736f',
   steel2: '#5f5b58',
   belt: '#3e3630',
+  beltDark: '#2a2420',
+  tire: '#26222e',
   hazard: '#e0a52a',
   machine: '#8f8676',
   scrap: '#9a958c',
@@ -53,8 +55,8 @@ export function neoFactory(builder) {
   box(0, 0, 400, 400, 1, C.asphalt, { y: -1, mirror: false });
   // Sınır: yüksek bina cepheleri (neon tabelalı)
   box(0, -BZ - 0.3, BX * 2 + 1.2, 0.6, 14, C.bound);
-  box(-BX - 0.3, 0, 0.6, BZ * 2 + 1.2, 14, C.bound2, { mirror: false });
-  box(BX + 0.3, 0, 0.6, BZ * 2 + 1.2, 14, C.bound2, { mirror: false });
+  box(-BX - 0.3, 0, 0.6, BZ * 2, 14, C.bound2, { mirror: false });
+  box(BX + 0.3, 0, 0.6, BZ * 2, 14, C.bound2, { mirror: false });
   // Cephe pencereleri ve neon şeritler (görünüm)
   for (let x = -34; x <= 34; x += 6) {
     for (const y of [3, 6.5, 10]) box(x, -BZ + 0.02, 3.2, 0.06, 1.6, (x / 6) % 2 ? C.trim : C.roof, { y, solid: false });
@@ -66,12 +68,12 @@ export function neoFactory(builder) {
   }
   box(-BX + 0.05, 0, 0.1, BZ * 2, 0.2, C.pink, { y: 12.5, solid: false, mirror: false });
   box(BX - 0.05, 0, 0.1, BZ * 2, 0.2, C.teal, { y: 12.5, solid: false, mirror: false });
-  box(0, -BZ + 0.05, BX * 2, 0.1, 0.2, C.violet, { y: 12.5, solid: false });
+  box(0, -BZ + 0.05, BX * 2 - 0.2, 0.1, 0.2, C.violet, { y: 12.5, solid: false });
 
   // Kaldırımlar ve yol çizgileri (görünüm)
   for (const sx of [-1, 1]) {
     box(sx * 17.2, -25, 1.6, 50, 0.04, C.walk, { solid: false });
-    for (let z = -46; z < -2; z += 5) box(sx * 23.5, z, 0.25, 2.4, 0.03, C.line, { solid: false });
+    for (let z = -46; z < -2; z += 5) if (z !== -36) box(sx * 23.5, z, 0.25, 2.4, 0.03, C.line, { solid: false });
   }
   box(0, -20, 26, 1.4, 0.04, C.walk, { solid: false });
 
@@ -124,12 +126,12 @@ export function neoFactory(builder) {
   rect(-12, 12, -10.6, -8.4, 0, 0.35, C.belt);
   rect(-12, 12, -10.7, -10.6, 0, 0.5, C.hazard);
   rect(-12, 12, -8.4, -8.3, 0, 0.5, C.hazard);
-  for (let x = -11; x <= 11; x += 2) box(x, -9.5, 0.12, 2.1, 0.02, '#2a2420', { y: 0.35, solid: false });
+  for (let x = -11; x <= 11; x += 2) box(x, -9.5, 0.12, 2.1, 0.02, C.beltDark, { y: 0.35, solid: false });
   // Bant uçlarında makineler (girdi / çıktı)
   for (const sx of [-1, 1]) {
     box(sx * 13.4, -9.5, 2.6, 3.4, 2.6, C.machine);
     box(sx * 13.4, -9.5, 2.2, 3, 0.3, C.steel2, { y: 2.6 });
-    box(sx * 12.05, -9.5, 0.1, 2, 1.2, '#2a2420', { y: 0.4, solid: false }); // ağız
+    box(sx * 12.05, -9.5, 0.1, 2, 1.2, C.beltDark, { y: 0.4, solid: false }); // ağız
     box(sx * 12.05, -8.2, 0.12, 0.3, 0.3, sx < 0 ? C.teal : C.eye, { y: 2.1, solid: false });
   }
   // Robot kolların taşıyıcı kirişi (görünüm, kafaların üstünde)
@@ -203,7 +205,7 @@ export function neoFactory(builder) {
   rect(3.0, 6.0, -TZ - 1.5, -TZ - 1.4, 0, 1.0, C.yellow);
   rect(3.0, 6.0, -TZ + 1.4, -TZ + 1.5, 0, 1.0, C.yellow);
   rect(5.9, 6.0, -TZ - 1.5, -TZ + 1.5, 0, 1.0, C.yellow);
-  rect(5.9, 6.05, -TZ - 1.5, -TZ + 1.5, 1.0, WALL_H - 1.0, C.trim, { solid: false });
+  rect(5.9, 6.05, -TZ - 1.5, -TZ + 1.5, 1.0, WALL_H - 1.0, C.trim); // kuyunun arka duvarı (katı: eskiden içinden geçiliyordu)
   // Kule içi: tezgâh, dolaplar
   box(-4.5, -TZ + 2.2, 3.6, 1.0, 1.0, C.trim);
   box(-5.8, -TZ - 2.6, 1.2, 2.2, 2.0, C.bldg2);
@@ -226,7 +228,7 @@ export function neoFactory(builder) {
     rect(x0, cx - 1.75, -40, -32, WALL_H, 0.4, C.roof);
     rect(cx + 1.75, x1, -40, -32, WALL_H, 0.4, C.roof);
     rect(cx - 1.75, cx + 1.75, -40, -37.6, WALL_H, 0.4, C.roof);
-    rect(cx - 1.75, cx + 1.75, -37.6, -32, WALL_H - 0.6, 0.2, C.trim); // yuva tabanı (arabanın altı)
+    rect(cx - 1.75, cx + 1.75, -37.6, -32.05, WALL_H - 0.6, 0.2, C.trim); // yuva tabanı (arabanın altı)
     // Yuvanın kenarında neon ışıklar
     for (const s of [-1, 1]) box(cx + s * 1.8, -34.8, 0.08, 5, 0.06, C.pink, { y: ROOF, solid: false });
     // Siper ve tabela
@@ -248,7 +250,8 @@ export function neoFactory(builder) {
     const d = alongZ ? 4.2 : 2.0;
     box(x, z, w, d, 0.9, color, { y: 0.25 });
     box(x, z, alongZ ? 1.7 : 2.4, alongZ ? 2.4 : 1.7, 0.6, C.trim, { y: 1.15 });
-    box(x, z, w + 0.1, d + 0.1, 0.06, C.teal, { y: 0.18, solid: false }); // neon alt ışık
+    box(x, z, w + 0.1, d + 0.1, 0.06, C.teal, { y: 0.19, solid: false }); // neon alt ışık
+    for (const s of [-1, 1]) for (const e of [-1, 1]) box(x + s * (alongZ ? 0.86 : 1.35), z + e * (alongZ ? 1.35 : 0.86), alongZ ? 0.32 : 0.7, alongZ ? 0.7 : 0.32, 0.62, C.tire); // tekerlekler
   };
   parked(-21, -22, C.car);
   parked(22.5, -7, C.car2);
@@ -277,7 +280,7 @@ export function neoFactory(builder) {
 
   // ---------------- Doğuş bölgesi (arka sokak) ----------------
   box(0, -45, 30, 8, 0.03, C.asphalt2, { solid: false });
-  box(0, -41.2, 30, 0.2, 0.03, C.red, { solid: false, mirrorColor: C.blue });
+  box(0, -41.2, 29.6, 0.2, 0.04, C.red, { solid: false, mirrorColor: C.blue });
   for (const sx of [-1, 1]) {
     box(sx * 10, -41, 3.2, 0.8, 1.1, C.walk);
     box(sx * 10, -41, 3.24, 0.84, 0.14, sx < 0 ? C.pink : C.teal, { y: 0.5, solid: false });
@@ -409,13 +412,14 @@ export function neoFactory(builder) {
     ],
   };
 
-  const list = [[-12, -46], [-6, -47.5], [0, -46], [6, -47.5], [12, -46], [-9, -43.5], [9, -43.5], [0, -43.5]];
+  const list = [[-12, -46], [-6, -47.5], [2.2, -48.2], [6, -47.5], [12, -46], [-9, -43.5], [9, -43.5], [-3, -44.4]];
   const ffa = [
     [-12, -46], [12, -46], [-12, 46], [12, 46], [-30, -22], [30, -22], [-30, 22], [30, 22],
     [-27, -45], [27, 45], [5, -23], [-5, 23], [-19, -10], [19, 10],
   ].map(([x, z]) => [x, 0.1, z, Math.atan2(-x, -z)]);
   return {
     id: 'neoist',
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: 'NEO-İST FABRİKA',
     desc: 'ROBOT FABRİKASI · NEON ÇATILAR · 2 KAT',
     boxes,

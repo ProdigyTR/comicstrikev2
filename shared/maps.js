@@ -107,7 +107,7 @@ function builder(defaults = {}) {
     const centerOf = (side) => (side === "n" || side === "s" ? cx : cz);
     for (const dr of opt.doors ?? []) {
       const c = centerOf(dr.side) + (dr.at ?? 0);
-      const dw = dr.w ?? 1.4;
+      const dw = dr.w ?? 1.9; // iki oyuncu yan yana geçer, botun 1 m'lik ızgarası da kapıyı kaçırmaz
       open[dr.side].push({
         a: c - dw / 2,
         b: c + dw / 2,
@@ -126,7 +126,7 @@ function builder(defaults = {}) {
       });
     }
     if (opt.floor)
-      box(cx, cz, w - 0.4, d - 0.4, 0.02, opt.floor, {
+      box(cx, cz, w - 0.4, d - 0.4, 0.035, opt.floor, {
         mirror: opt.mirror,
         y: yb,
         solid: false,
@@ -181,22 +181,24 @@ function builder(defaults = {}) {
       [1, 1],
     ])
       box(
-        cx + px * (half - 0.15),
-        cz + pz * (half - 0.15),
+        cx + px * (half - 0.17),
+        cz + pz * (half - 0.17),
         0.3,
         0.3,
-        height,
+        height - 0.1, // ucu platformun içinde kalır
         opt.post ?? color,
         o,
       );
     box(cx, cz, size, size, 0.25, color, { ...o, y: height - 0.25 });
     const rail = opt.rail ?? "#ffffff";
     const R = 0.9;
-    box(cx, cz + half - 0.08, size, 0.16, R, rail, { ...o, y: height });
+    const side = (size - 1.5) / 2; // merdiven / kaydırak ağzı: ortada 1.5 m boşluk
+    if (opt.front)
+      for (const s of [-1, 1]) box(cx + s * (half - side / 2), cz + half - 0.08, side, 0.16, R, rail, { ...o, y: height });
+    else box(cx, cz + half - 0.08, size, 0.16, R, rail, { ...o, y: height });
     box(cx - half + 0.08, cz, 0.16, size, R, rail, { ...o, y: height });
     box(cx + half - 0.08, cz, 0.16, size, R, rail, { ...o, y: height });
     // -Z kenarında merdiven boşluğu: kenarın iki yanında kısa korkuluk
-    const side = (size - 1.5) / 2; // ortada 1.5 m merdiven boşluğu
     if (side > 0.05) {
       box(cx - half + side / 2, cz - half + 0.08, side, 0.16, R, rail, {
         ...o,
@@ -300,7 +302,7 @@ function poolParty() {
     lounger: "#ff70a6",
     lounger2: "#ffd23f",
     towel: "#2a9d8f",
-    board: "#ffffff",
+    board: "#f7f9fb",
     metal: "#adb5bd",
     palm: "#7f5539",
     leaf: "#40916c",
@@ -312,9 +314,12 @@ function poolParty() {
     slide: "#ff9f1c",
     cabin: "#bde0fe",
     cabinDoor: "#ffafcc",
-    raft: "#ff70a6",
+    raft: "#ff7db0",
     crate: "#c97b3d",
     planter: "#b5838d",
+    floorWood: "#e9c46a",
+    lamp: "#fff3b0",
+    tunnelConcrete: "#90a4ae",
   };
   const PX = 7; // havuz yarı genişliği (X)
   const PZ = 9; // havuz yarı uzunluğu (Z)
@@ -323,9 +328,10 @@ function poolParty() {
   const BZ = 30; // sınır duvarı Z
 
   // Zemin: ortasında havuz boşluğu bırakan 4 parça (1 m kalın levha; altından tüneller geçer)
-  box(-(100 + PX) / 2, 0, 100 - PX, 200, 1, C.grass, { y: -1, mirror: false });
-  box((100 + PX) / 2, 0, 100 - PX, 200, 1, C.grass, { y: -1, mirror: false });
-  box(0, -(100 + PZ) / 2, PX * 2, 100 - PZ, 1, C.grass, { y: -1 });
+  // (çimen havuz duvarının ortasında başlar: iki yüz aynı düzlemde titremesin)
+  const G = 0.25;
+  for (const s of [-1, 1]) rect(s * (PX + G), s * 100, -100, 100, -1, 1, C.grass, { mirror: false });
+  rect(-PX - G, PX + G, -100, -PZ - G, -1, 1, C.grass);
   // havuzun yan duvarları (levhanın altında, havuz tabanına kadar)
   for (const s of [-1, 1]) {
     box(s * (PX + 0.25), 0, 0.5, PZ * 2 + 1, DEPTH + 1, C.poolEdge, {
@@ -339,11 +345,11 @@ function poolParty() {
   }
   // Fayans alan (dekor)
   for (const sx of [-1, 1])
-    box((sx * (19 + PX)) / 2, 0, 19 - PX, 56, 0.02, C.tile, {
+    rect(sx * (PX + 0.1), sx * 19, -28, 28, 0, 0.02, C.tile, {
       mirror: false,
       solid: false,
     });
-  box(0, -(28 + PZ) / 2, PX * 2, 28 - PZ, 0.02, C.tile, { solid: false });
+  rect(-PX - 0.1, PX + 0.1, -28, -PZ - 0.1, 0, 0.02, C.tile, { solid: false });
   for (let x = -16; x <= 16; x += 4)
     box(x, -21, 2, 2, 0.025, C.tile2, { solid: false });
   // Havuz tabanı, kenar şeridi, merdivenler, şişme bot (havuz içinde siper)
@@ -370,12 +376,13 @@ function poolParty() {
   }
 
   // Sınır duvarları
-  box(0, -BZ, BX * 2 + 1, 1, 4, C.wall);
-  box(0, -BZ, BX * 2 + 1.6, 1.6, 0.35, C.wallCap, { y: 4 });
+  const WH = 7; // havuz evlerinin çatı siperinden (4.4 m) zıplayan dışarı çıkamasın
+  box(0, -BZ, BX * 2 + 1, 1, WH, C.wall);
+  box(0, -BZ, BX * 2 + 1.6, 1.6, 0.35, C.wallCap, { y: WH });
   for (const sx of [-1, 1]) {
-    box(sx * BX, 0, 1, BZ * 2 + 1, 4, C.wall, { mirror: false });
+    box(sx * BX, 0, 1, BZ * 2 + 1, WH, C.wall, { mirror: false });
     box(sx * BX, 0, 1.6, BZ * 2 + 1.6, 0.35, C.wallCap, {
-      y: 4,
+      y: WH,
       mirror: false,
     });
   }
@@ -397,7 +404,7 @@ function poolParty() {
   for (const sx of [-1, 1]) {
     hut(sx * 16, -24.5, 8, 6, 3.4, C.house, {
       roof: C.roof,
-      floor: "#e9c46a",
+      floor: C.floorWood,
       roofStairs: sx > 0 ? "e" : "w",
       stairColor: C.poolEdge,
       capColor: C.wallCap,
@@ -413,17 +420,20 @@ function poolParty() {
     box(sx * 16 + sx * 1.8, -24.2, 1.2, 2, 1, C.crate); // içeride sandık
   }
 
-  // Kaydırak kuleleri (her takımın sol önünde): yüksek platform + havuza inen kaydırak (dekor)
+  // Kaydırak kuleleri (her takımın sol önünde): yüksek platform + havuz kenarına inen kaydırak (üstünden inilir, çıkılır)
   tower(-10.5, -15.5, 3, 3.6, C.slide, {
     rail: C.poolEdge,
     stairColor: C.poolEdge,
     post: C.metal,
+    front: true,
   });
-  for (let i = 0; i < 5; i++)
-    box(-9 + i * 0.45, -14.2 + i * 0.75, 1, 0.9, 0.12, C.slide, {
-      y: 3.3 - i * 0.75,
-      solid: false,
-    });
+  for (let i = 0; i < 9; i++) {
+    const top = 3.6 - (i + 1) * 0.36;
+    const z = -14 + i * 0.5;
+    rect(-11.1, -9.9, z, z + 0.5, Math.max(0, top - 0.6), Math.min(top, 0.6), C.slide);
+    for (const s of [-1, 1]) rect(-10.5 + s * 0.6, -10.5 + s * 0.72, z, z + 0.5, Math.max(0, top - 0.6), Math.min(top, 0.6) + 0.3, C.poolEdge); // kenar
+  }
+  for (const s of [-1, 1]) box(-10.5 + s * 0.5, -12.7, 0.14, 0.14, 1.95, C.metal); // kaydırak ayakları
   // Karşı tarafta cankurtaran kulesi (alçak platform)
   tower(10.5, -15, 2.4, 2, C.red, {
     rail: C.poolEdge,
@@ -478,7 +488,7 @@ function poolParty() {
 
   // Şezlonglar (alçak siper)
   for (const [x, z, col] of [
-    [-10, -9.5, C.lounger],
+    [-12.4, -8, C.lounger],
     [-10, -6.5, C.lounger2],
     [9.5, -10, C.lounger2],
     [9.5, -6, C.lounger],
@@ -502,7 +512,7 @@ function poolParty() {
     [-20, -6],
     [20, -5],
     [-8, -23],
-    [8.5, -23.5],
+    [8.3, -17.6],
   ]) {
     box(x, z, 0.5, 0.5, 4.5, C.palm);
     box(x, z, 3, 0.6, 0.25, C.leaf, { y: 4.5, solid: false });
@@ -516,17 +526,17 @@ function poolParty() {
   box(6, -19.5, 1.4, 1.4, 1.4, C.lounger2);
   box(4.8, -19.8, 0.9, 0.9, 0.9, C.towel);
   box(-6.5, -18.5, 2.5, 0.7, 1.2, C.wall);
-  box(-15, -19.8, 1.4, 1.4, 1.3, C.crate);
-  box(15.5, -19.5, 1.2, 1.2, 1.2, C.crate);
+  box(-17, -18.4, 1.4, 1.4, 1.3, C.crate); // havuz evinin kapısını ve yan yolu kapatmasın
+  box(17.2, -19.2, 1.2, 1.2, 1.2, C.crate);
   box(3, -11.5, 1.2, 1.2, 1, C.crate);
 
   // Yer altı tünelleri: iki yandaki yollardan karşı takımın tarafına (girişler havuz evlerinin önünde)
   tunnel({
     axis: "z",
-    at: 10.5,
+    at: 9.4, // havuz evinin yan kapısının önü açık kalsın
     from: -26,
     to: 26,
-    color: "#90a4ae",
+    color: C.tunnelConcrete,
     wall: "#4cc9f0",
   });
   tunnel({
@@ -534,13 +544,14 @@ function poolParty() {
     at: -13,
     from: -19,
     to: 19,
-    color: "#90a4ae",
+    color: C.tunnelConcrete,
     wall: "#4cc9f0",
   });
   finish();
 
   return {
     id: "pool",
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: "HAVUZ PARTİSİ",
     boxes,
     pads,
@@ -607,11 +618,13 @@ function frostArena() {
     crate: "#c97b3d",
     flag: "#ffd23f",
     log: "#8d5b3a",
-    logRoof: "#5a3a22",
+    logRoof: "#64432a",
     igloo: "#f8fbff",
     cat: "#ff9f1c",
     catDark: "#3d405b",
     glass: "#9bd1e5",
+    floorWood: "#c9a27e",
+    lamp: "#fff3b0",
   };
   const BX = 24;
   const BZ = 32;
@@ -620,11 +633,12 @@ function frostArena() {
   box(0, 0, 26, 20, 0.02, C.ice2, { solid: false, mirror: false });
 
   // Sınır: buz duvarlar
-  box(0, -BZ, BX * 2 + 1.2, 1.2, 5, C.wall);
-  box(0, -BZ, BX * 2 + 2, 1.8, 0.4, C.wallCap, { y: 5 });
+  const WH = 7; // kulübe çatısından, surdan ve çamlardan (4.5 m) dışarı atlanamasın
+  box(0, -BZ, BX * 2 + 1.2, 1.2, WH, C.wall);
+  box(0, -BZ, BX * 2 + 2, 1.8, 0.4, C.wallCap, { y: WH });
   for (const sx of [-1, 1]) {
-    box(sx * BX, 0, 1.2, BZ * 2 + 1.2, 5, C.wall, { mirror: false });
-    box(sx * BX, 0, 1.8, BZ * 2 + 2, 0.4, C.wallCap, { y: 5, mirror: false });
+    box(sx * BX, 0, 1.2, BZ * 2 + 1.2, WH, C.wall, { mirror: false });
+    box(sx * BX, 0, 1.8, BZ * 2 + 2, 0.4, C.wallCap, { y: WH, mirror: false });
   }
 
   // ---- Buz kalesi (üs): ön sur kapılı, yan surlarda geçit; surların üstüne merdivenle çıkılır ----
@@ -681,7 +695,7 @@ function frostArena() {
   for (const sx of [-1, 1]) {
     hut(sx * 17.5, -21, 7, 5.5, 3.2, C.log, {
       roof: C.logRoof,
-      floor: "#c9a27e",
+      floor: C.floorWood,
       roofStairs: sx > 0 ? "e" : "w",
       stairColor: C.log,
       capColor: C.logRoof,
@@ -698,7 +712,7 @@ function frostArena() {
   }
 
   // Zıplama pedleri: kulübe çatılarına ve ortadaki büyük buz bloğunun üstüne
-  for (const sx of [-1, 1]) pad(sx * 14, -16.5, [sx * 2.6, 16, -3.35]);
+  for (const sx of [-1, 1]) pad(sx * 15.6, -15.7, [sx * 1.42, 16, -3.95]); // saçaktan uzak: kenarından basılınca da çatıya çarpmaz
   pad(0, -13, [0, 12, 3.9]);
 
   // ---- İgloolar: alçak, içine saklanılır ----
@@ -719,8 +733,8 @@ function frostArena() {
     box(x, z, 3.4, 3.4, 0.4, C.igloo, { y: 2.5, solid: false });
     box(x, z, 2, 2, 0.35, C.igloo, { y: 2.9, solid: false });
     // Giriş tüneli: iki yan duvar + tavan (içinden geçilir, yanlarından geçilmez)
-    for (const sx of [-1, 1]) box(x + sx * 0.7, z - 2.6, 0.2, 1, 2.0, C.snow2);
-    box(x, z - 2.6, 1.6, 1, 0.25, C.snow2, { y: 2.0 });
+    for (const sx of [-1, 1]) box(x + sx * 0.7, z - 2.65, 0.2, 0.9, 2.0, C.snow2);
+    box(x, z - 2.65, 1.6, 0.9, 0.25, C.snow2, { y: 2.0 });
   }
 
   // ---- Orta alan ----
@@ -803,6 +817,7 @@ function frostArena() {
 
   return {
     id: "frost",
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: "BUZ ARENASI",
     boxes,
     pads,
@@ -814,7 +829,7 @@ function frostArena() {
       [5.5, -27],
       [-2, -27.5],
       [2, -27.5],
-      [0, -24.5],
+      [-5.6, -25],
     ]),
     flags: flagsFrom(0, -29),
     bounds: { x: BX - 0.6, z: BZ - 0.6, minY: -5, maxY: 15 },
@@ -863,15 +878,19 @@ function scrapyard() {
     ware: "#e9c46a",
     wareRoof: "#7f5539",
     office: "#a8dadc",
-    officeRoof: "#457b9d",
+    officeRoof: "#4b7fa0",
     pipe: "#e76f51",
-    pipe2: "#2a9d8f",
-    scaf: "#f4a261",
+    pipe2: "#30a596",
+    scaf: "#f0aa6c",
     junk: "#8d8d8d",
     junk2: "#6b705c",
     car1: "#3a86ff",
     car2: "#ff006e",
     glass: "#9bd1e5",
+    red: "#e2404c",
+    lamp: "#fff3b0",
+    blue: "#2a6fdb",
+    tunnelConcrete: "#7f8c8d",
     cont: ["#e63946", "#2a9d8f", "#457b9d", "#f4a261", "#8338ec", "#52b788"],
   };
   const B = 40;
@@ -921,31 +940,21 @@ function scrapyard() {
         rect(x0, x1, z1 - T, z1, y, H, color);
     }
     rect(x0, x1, z0, z1, y + H - T, T, color); // tavan
-    if (y > 0) rect(x0, x1, z0, z1, y, T, C.dark); // taban
+    // taban: yan duvarların arasında kalır (dış yüzleri çakışmaz)
+    if (y > 0) rect(x0 + (alongX ? 0.02 : T), x1 - (alongX ? 0.02 : T), z0 + (alongX ? T : 0.02), z1 - (alongX ? T : 0.02), y + 0.01, T, C.dark);
     // oluklu yüzey çizgileri (dekor)
+    // yalnızca dış yüzlerde: eskiden kutular konteynerin içini boydan boya siyah panellerle kapatıyordu
     for (let k = -2; k <= 2; k++) {
-      if (alongX)
-        rect(
-          cx + k * 1.1 - 0.05,
-          cx + k * 1.1 + 0.05,
-          z0 - 0.03,
-          z1 + 0.03,
-          y + 0.2,
-          H - 0.4,
-          C.dark,
-          { solid: false },
-        );
-      else
-        rect(
-          x0 - 0.03,
-          x1 + 0.03,
-          cz + k * 1.1 - 0.05,
-          cz + k * 1.1 + 0.05,
-          y + 0.2,
-          H - 0.4,
-          C.dark,
-          { solid: false },
-        );
+      const c = k * 1.1;
+      for (const s of [-1, 1]) {
+        if (alongX) {
+          const f = s > 0 ? z1 : z0;
+          rect(cx + c - 0.05, cx + c + 0.05, f, f + s * 0.03, y + 0.2, H - 0.4, C.dark, { solid: false });
+        } else {
+          const f = s > 0 ? x1 : x0;
+          rect(f, f + s * 0.03, cz + c - 0.05, cz + c + 0.05, y + 0.2, H - 0.4, C.dark, { solid: false });
+        }
+      }
     }
   };
   const crate = (x, z, s, h, y = 0) => box(x, z, s, s, h, C.crate, { y });
@@ -1010,7 +1019,7 @@ function scrapyard() {
   // Köprüler: platformdan doğudaki deponun çatısına ve batıdaki iskeleye (z -1..1, üstü 4 m)
   for (const s of [-1, 1]) {
     const a = s * HUB;
-    const b = s * 21;
+    const b = s > 0 ? 20.84 : -21; // doğuda deponun çatısına dayanır, üstüne binmez
     rect(a, b, -1.1, 1.1, TOP - 0.25, 0.25, C.scaf);
     rect(a, b, -1.1, -0.95, TOP, 0.9, C.yellow);
     rect(a, b, 0.95, 1.1, TOP, 0.9, C.yellow);
@@ -1051,8 +1060,8 @@ function scrapyard() {
     ],
     C.ware,
   );
-  crate(WX - 3, -4, 1.4, 1.3);
-  crate(WX - 2.6, -2.4, 1, 0.9);
+  crate(WX - 1, -5.9, 1.4, 1.3); // köşede: batı kapısının önü açık
+  crate(WX - 0.8, -4.6, 1, 0.9);
   crate(WX + 3, 3, 1.5, 1.5);
   crate(WX + 3.2, -4.5, 1.2, 2.2);
   box(WX + 3.8, -1.6, 0.8, 2.6, 1.1, C.metal); // tezgah
@@ -1172,6 +1181,10 @@ function scrapyard() {
   barrier(-14, 8, 0.6, 3.5);
   barrier(-15, -10, 3.5, 0.6);
   barrier(15, 11, 3.5, 0.6);
+  barrier(-21, -11, 3, 0.6); // açık alanlarda koşarken sığınacak yarım siperler
+  barrier(8, -14.5, 3, 0.6);
+  barrier(28, 16.5, 3, 0.6);
+  barrier(31, -24, 0.6, 3);
   tires(-34, 2);
   tires(36, -6);
   crate(-36, -6, 1.6, 1.6);
@@ -1196,7 +1209,7 @@ function scrapyard() {
     [-35, 25],
     [36, -20],
     [-3, -15],
-    [3, 15],
+    [5, 15.5],
     [-14.4, 3.8],
     [15, -3],
   ];
@@ -1226,8 +1239,8 @@ function scrapyard() {
   box(4, 30.5, 9, 0.8, 2.2, C.concrete);
   box(-2.5, -30.5, 11.3, 1, 0.15, C.wallCap, { y: 2.2, solid: false });
   box(4, 30.5, 9.3, 1, 0.15, C.wallCap, { y: 2.2, solid: false });
-  box(-1, -37, 18, 4, 0.03, "#e63946", { solid: false }); // doğuş alanları (dekor)
-  box(3, 36, 18, 4, 0.03, "#2a6fdb", { solid: false });
+  box(-1, -37, 18, 4, 0.03, C.red, { solid: false }); // doğuş alanları (dekor)
+  box(3, 36, 18, 4, 0.03, C.blue, { solid: false });
 
   // Yer altı tünelleri (kavşaklı): batıdaki iskeleden depoya; ofisten kuzeydeki konteyner sahasına
   tunnel({
@@ -1236,8 +1249,8 @@ function scrapyard() {
     from: -20,
     to: 25.5,
     gaps: [[17.5, 20.5]],
-    color: "#7f8c8d",
-    wall: "#5c677d",
+    color: C.tunnelConcrete,
+    wall: C.wallCap,
   });
   tunnel({
     axis: "z",
@@ -1245,13 +1258,14 @@ function scrapyard() {
     from: -29.8,
     to: 29,
     gaps: [[0.5, 3.5]],
-    color: "#7f8c8d",
-    wall: "#5c677d",
+    color: C.tunnelConcrete,
+    wall: C.wallCap,
   });
   finish();
 
   return {
     id: "scrap",
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: "HURDALIK",
     boxes,
     pads,

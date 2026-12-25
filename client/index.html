@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/ui/style.css" />
+    <link rel="stylesheet" href="/src/ui/hud.css" />
+    <link rel="stylesheet" href="/src/ui/menu.css" />
   </head>
   <body class="in-menu">
     <canvas id="game"></canvas>
@@ -26,16 +28,27 @@
         <h1 class="logo">COMIC<br />STRIKE</h1>
         <div class="main-row">
         <div class="panel menu">
+          <div class="main-char"><canvas id="char-canvas" title="Sürükleyip çevir"></canvas></div>
+          <div class="main-id">
           <label class="field">NAME<input id="inp-name" maxlength="16" placeholder="Takma adın" autocomplete="off" /></label>
           <div class="field">CHARACTER <small>(T tuşuyla duvara sticker'ını yapıştırır)</small>
             <div id="char-pick"></div>
           </div>
+          <div id="look-pick"></div>
+          </div>
+          <div class="main-go">
           <button class="btn big" data-action="play">PLAY</button>
-          <button class="btn" data-action="create">CREATE ROOM</button>
-          <button class="btn" data-action="join">JOIN ROOM</button>
-          <button class="btn alt" data-action="settings">SETTINGS</button>
-          <button class="btn alt" data-action="controls">CONTROLS</button>
+          <div class="btn-pair">
+            <button class="btn" data-action="create">CREATE ROOM</button>
+            <button class="btn" data-action="join">JOIN ROOM</button>
+          </div>
+          <button class="btn board" data-action="leaderboard">🏆 SIRALAMA</button>
+          <div class="btn-pair">
+            <button class="btn alt" data-action="settings">SETTINGS</button>
+            <button class="btn alt" data-action="controls">CONTROLS</button>
+          </div>
           <p id="main-msg" class="msg"></p>
+          </div>
         </div>
         <!-- Açık odalar: tıklayınca girilir (şifreliyse şifre sorulur) -->
         <div class="panel rooms-panel">
@@ -105,8 +118,17 @@
           </label>
           <label class="field">GRAPHICS
             <select id="set-quality">
-              <option value="low">LOW (daha hızlı · varsayılan)</option>
-              <option value="high">HIGH (gölgeler açık)</option>
+              <option value="auto">OTOMATİK (kare hızına göre)</option>
+              <option value="high">YÜKSEK</option>
+              <option value="medium">ORTA</option>
+              <option value="low">DÜŞÜK (en akıcı)</option>
+            </select>
+          </label>
+          <label class="field">KAMERA HAREKETİ <b id="set-shake-val"></b><input id="set-shake" type="range" min="0" max="1" step="0.1" /></label>
+          <label class="field">DÜRBÜN
+            <select id="set-scope">
+              <option value="hold">SAĞ TIK BASILI TUT</option>
+              <option value="toggle">SAĞ TIKLA AÇ / KAPAT</option>
             </select>
           </label>
           <label class="field">TAM EKRAN
@@ -135,12 +157,14 @@
           <div class="lo-preview">
             <canvas id="lo-canvas"></canvas>
             <div class="lo-info"><b id="lo-name"></b><span id="lo-desc"></span><i id="lo-stats"></i></div>
+            <div id="lo-bars" class="lo-bars"></div>
           </div>
           <div class="lo-grid">
             <div class="lo-row primary"><h3>1 · ANA SİLAH</h3><div class="lo-cards" data-cat="primary"></div></div>
             <div class="lo-row pistol"><h3>2 · TABANCA</h3><div class="lo-cards" data-cat="pistol"></div></div>
             <div class="lo-row nade"><h3>4 · BOMBA</h3><div class="lo-cards" data-cat="nade"></div></div>
           </div>
+          <div class="lo-camo"><h3>KAMUFLAJ</h3><div id="camo-pick"></div><b id="camo-name"></b></div>
           <div class="lo-foot">
             <p id="loadout-msg" class="small"></p>
             <button class="btn big" data-action="loadout-done">FIGHT!</button>
@@ -151,78 +175,92 @@
       <!-- LOBİ -->
       <section id="screen-lobby" class="screen hidden">
         <div class="panel lobby">
-          <div class="lobby-head">
-            <div>
-              <span id="lobby-type" class="small">ROOM</span>
-              <div class="code-row"><b id="lobby-code">-----</b><button class="btn small" data-action="copy">COPY</button></div>
-            </div>
-            <p class="small">Arkadaşların bu kodla <b>JOIN ROOM</b>'dan katılabilir</p>
-          </div>
-          <div class="teams">
-            <div class="team red">
-              <h3>RED TEAM</h3>
-              <ul id="list-red"></ul>
-              <button id="btn-red" class="btn small" data-action="team-red">JOIN RED</button>
-            </div>
-            <div class="vs">VS</div>
-            <div class="team blue">
-              <h3>BLUE TEAM</h3>
-              <ul id="list-blue"></ul>
-              <button id="btn-blue" class="btn small" data-action="team-blue">JOIN BLUE</button>
-            </div>
-          </div>
-          <div class="map-row">
-            <span class="small">MOD · <i id="mode-hint"></i></span>
-            <div id="mode-pick"></div>
-          </div>
-          <div class="map-row">
-            <span class="small">MAP · <i id="map-hint"></i></span>
-            <div id="map-pick"></div>
-          </div>
-          <!-- Maç sonu: puan sınırı ve süre (hangisine önce ulaşılırsa maç biter) -->
-          <div class="map-row">
-            <span class="small">MAÇ SONU · <i id="limits-hint"></i></span>
-            <div id="limits-pick">
-              <div class="limit-card">
-                <small id="limit-score-label">BİTİŞ PUANI</small>
-                <div class="stepper">
-                  <button class="btn small step" data-action="limit-score-dec">−</button>
-                  <b id="limit-score">100</b>
-                  <button class="btn small step" data-action="limit-score-inc">+</button>
-                </div>
-                <div class="presets" id="limit-score-presets"></div>
-                <small id="limit-score-desc" class="limit-desc">Öldürme +3 · Asist +1 · Ölüm −1</small>
+          <div class="lobby-l">
+            <div class="lobby-head">
+              <div>
+                <span id="lobby-type" class="small">ROOM</span>
+                <div class="code-row"><b id="lobby-code">-----</b><button class="btn small" data-action="copy">COPY</button></div>
               </div>
-              <div class="limit-or">YA DA</div>
-              <div class="limit-card">
-                <small>SÜRE</small>
-                <div class="stepper">
-                  <button class="btn small step" data-action="limit-time-dec">−</button>
-                  <b id="limit-time">8 DK</b>
-                  <button class="btn small step" data-action="limit-time-inc">+</button>
-                </div>
-                <div class="presets" id="limit-time-presets"></div>
-                <small class="limit-desc">Hangisine önce ulaşılırsa maç biter</small>
+              <p class="small">Arkadaşların bu kodla <b>JOIN ROOM</b>'dan katılabilir</p>
+            </div>
+            <div class="teams">
+              <div class="team red">
+                <h3>RED TEAM</h3>
+                <ul id="list-red"></ul>
+                <button id="btn-red" class="btn small" data-action="team-red">JOIN RED</button>
+              </div>
+              <div class="vs">VS</div>
+              <div class="team blue">
+                <h3>BLUE TEAM</h3>
+                <ul id="list-blue"></ul>
+                <button id="btn-blue" class="btn small" data-action="team-blue">JOIN BLUE</button>
+              </div>
+            </div>
+            <div id="bot-row" class="bot-row hidden">
+              <span class="small">🤖 PRATİK BOTLARI</span>
+              <button id="btn-addbot" class="btn small" data-action="add-bot">+ BOT EKLE</button>
+              <button id="btn-fillbots" class="btn small" data-action="fill-bots" title="Boş yerlerin hepsine bot koy">DOLDUR</button>
+              <button id="btn-rmbot" class="btn small alt" data-action="remove-bot">− BOT ÇIKAR</button>
+              <span class="small bot-hint">Botları sürükleyip diğer takıma bırakabilirsin</span>
+            </div>
+            <div class="ff-row">
+              <span class="small">TAKIM ATEŞİ</span>
+              <button id="btn-ff" class="btn small" data-action="ff-toggle">KAPALI</button>
+            </div>
+            <!-- Lobi sohbeti: / ile komutlar burada da çalışır (panelin solunda durur) -->
+            <div id="lobby-chat">
+              <div id="lobby-log"></div>
+              <div class="lobby-line">
+                <input id="lobby-input" placeholder="Sohbet et ya da / ile komut yaz" autocomplete="off" spellcheck="false" />
+                <div id="lobby-suggest" class="suggest hidden"></div>
               </div>
             </div>
           </div>
-          <div id="bot-row" class="bot-row hidden">
-            <span class="small">🤖 PRATİK BOTLARI</span>
-            <button id="btn-addbot" class="btn small" data-action="add-bot">+ BOT EKLE</button>
-            <button id="btn-rmbot" class="btn small alt" data-action="remove-bot">− BOT ÇIKAR</button>
-            <span class="small bot-hint">Botları sürükleyip diğer takıma bırakabilirsin</span>
+          <div class="lobby-r">
+            <div class="map-row">
+              <span class="small">MOD · <i id="mode-hint"></i></span>
+              <div id="mode-pick"></div>
+            </div>
+            <div class="map-row">
+              <span class="small">MAP · <i id="map-hint"></i></span>
+              <div id="map-pick"></div>
+            </div>
+            <!-- Maç sonu: puan sınırı ve süre (hangisine önce ulaşılırsa maç biter) -->
+            <div class="map-row">
+              <span class="small">MAÇ SONU · <i id="limits-hint"></i></span>
+              <div id="limits-pick">
+                <div class="limit-card">
+                  <small id="limit-score-label">BİTİŞ PUANI</small>
+                  <div class="stepper">
+                    <button class="btn small step" data-action="limit-score-dec">−</button>
+                    <b id="limit-score">100</b>
+                    <button class="btn small step" data-action="limit-score-inc">+</button>
+                  </div>
+                  <div class="presets" id="limit-score-presets"></div>
+                  <small id="limit-score-desc" class="limit-desc">Öldürme +3 · Asist +1 · Ölüm −1</small>
+                </div>
+                <div class="limit-or">YA DA</div>
+                <div class="limit-card">
+                  <small>SÜRE</small>
+                  <div class="stepper">
+                    <button class="btn small step" data-action="limit-time-dec">−</button>
+                    <b id="limit-time">8 DK</b>
+                    <button class="btn small step" data-action="limit-time-inc">+</button>
+                  </div>
+                  <div class="presets" id="limit-time-presets"></div>
+                  <small class="limit-desc">Hangisine önce ulaşılırsa maç biter</small>
+                </div>
+              </div>
+            </div>
+            <p id="lobby-status" class="status"></p>
+            <div class="lobby-actions">
+              <button id="btn-ready" class="btn" data-action="ready">READY</button>
+              <button id="btn-start" class="btn big" data-action="start">START MATCH</button>
+              <button class="btn alt" data-action="leaderboard">🏆 SIRALAMA</button>
+              <button class="btn alt" data-action="leave">LEAVE</button>
+            </div>
+            <p id="lobby-msg" class="msg"></p>
           </div>
-          <div class="ff-row">
-            <span class="small">TAKIM ATEŞİ</span>
-            <button id="btn-ff" class="btn small" data-action="ff-toggle">KAPALI</button>
-          </div>
-          <p id="lobby-status" class="status"></p>
-          <div class="lobby-actions">
-            <button id="btn-ready" class="btn" data-action="ready">READY</button>
-            <button id="btn-start" class="btn big" data-action="start">START MATCH</button>
-            <button class="btn alt" data-action="leave">LEAVE</button>
-          </div>
-          <p id="lobby-msg" class="msg"></p>
         </div>
       </section>
 
@@ -235,8 +273,26 @@
           <button class="btn" data-action="loadout">SİLAH SEÇ (B)</button>
           <button id="btn-restart" class="btn alt hidden" data-action="restart-vote">↺ MAÇI BAŞTAN BAŞLAT</button>
           <button class="btn alt fs-label" data-action="fullscreen">⛶ TAM EKRAN</button>
+          <button class="btn alt" data-action="leaderboard">🏆 SIRALAMA</button>
           <button class="btn alt" data-action="settings">SETTINGS</button>
           <button class="btn alt" data-action="leave-match">LEAVE MATCH</button>
+        </div>
+      </section>
+
+      <!-- SIRALAMA -->
+      <section id="screen-leaderboard" class="screen overlay hidden">
+        <div class="panel board-panel">
+          <button class="lb-x" data-action="close-board" title="Kapat">✕</button>
+          <h2>SIRALAMA</h2>
+          <div class="lb-bar">
+            <div id="lb-tabs" class="presets"></div>
+            <input id="lb-search" maxlength="16" placeholder="Nick ara" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="lb-body">
+            <div id="lb-table"></div>
+            <div id="lb-card"></div>
+          </div>
+          <p id="lb-note"></p>
         </div>
       </section>
 
@@ -251,12 +307,13 @@
       <div id="poison-veil"></div>
       <div id="burn-veil"></div>
       <div id="scope" class="hidden"><i class="h"></i><i class="v"></i></div>
-      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
-      <div id="hitmarker"></div>
+      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
+      <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+      <div id="score-feed"></div>
       <div id="damage-flash"></div>
       <div id="low-hp"></div>
       <div id="charge" class="hidden"><div id="charge-fill"></div><span>GÜÇ</span></div>
-      <div id="damage-dir"></div>
+      <div id="damage-dirs"></div>
 
       <div id="topbar">
         <div id="score-red" class="score red">0</div>
@@ -276,11 +333,12 @@
       <!-- Sohbet: Enter herkese, Y takıma -->
       <div id="chat">
         <div id="chat-log"></div>
+        <div id="chat-suggest" class="suggest hidden"></div>
         <div id="chat-input-row" class="hidden">
           <span id="chat-mode">HERKES:</span>
           <input id="chat-input" autocomplete="off" spellcheck="false" />
         </div>
-        <div id="chat-hint">ENTER: SOHBET · Y: TAKIM</div>
+        <div id="chat-hint">ENTER: SOHBET · Y: TAKIM · /: KOMUT</div>
       </div>
       <div id="ping"></div>
 
@@ -290,6 +348,8 @@
         <div id="stamina" class="bar stam" title="Stamina"><div id="stam-bar"></div></div>
       </div>
       <div id="weapons"></div>
+      <!-- Seri ödülleri: X ile kullanılır -->
+      <div id="rewards" class="hidden"></div>
       <div id="arrows" class="hidden"></div>
       <div id="ammo" class="hud-box">
         <span id="weapon-name">INK-47</span>

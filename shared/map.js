@@ -34,6 +34,9 @@ const COL = {
   tire: "#1d1d1d",
   carGlass: "#9bd1e5",
   barrel: "#d62828",
+  trailerCont: "#e76f51", // tır dorsesi
+  tunnelConcrete: "#6b747c",
+  tunnelConcrete2: "#4a4e69",
   skyline: ["#7d8597", "#8d99ae", "#6c7a92", "#9aa5b8"],
 };
 
@@ -138,12 +141,12 @@ function wall(axis, at, from, to, h, openings, color) {
     if (op.y0 > 0) {
       if (axis === "z")
         box((a + b) / 2, at, b - a + 0.1, WALL_T + 0.16, 0.08, COL.wallCap, {
-          y: op.y0 - 0.08,
+          y: op.y0 - 0.07, // duvarın üstünden 1 cm yukarıda: titremesin
           solid: false,
         });
       else
         box(at, (a + b) / 2, WALL_T + 0.16, b - a + 0.1, 0.08, COL.wallCap, {
-          y: op.y0 - 0.08,
+          y: op.y0 - 0.07,
           solid: false,
         });
     }
@@ -248,7 +251,7 @@ function apartment(cx, cz, w, d, h, color) {
   // Kapılar
   const frontX = cx - out * (w / 4); // ön yüz kapısı (sokak tarafına yakın)
   const sideZ = cz + 0.55; // sokak yüzü kapısı (merdiven bandından uzakta)
-  const doorW = 1.6;
+  const doorW = 2;
   wall(
     "z",
     z1 - T / 2,
@@ -328,7 +331,7 @@ function apartment(cx, cz, w, d, h, color) {
     for (let x = cx - w / 2 + 1.6; x <= cx + w / 2 - 1.59; x += 2.6, i++) {
       for (const y of rows)
         box(x, z, 1.2, 0.12, 1.5, COL.window, { ...deco, y });
-      if (s > 0 && Math.abs(x - frontX) < 1.7) continue;
+      if (s > 0 && Math.abs(x - frontX) < 1.9) continue;
       box(x, z, 1.7, 0.12, 1.2, COL.shop, { ...deco, y: 0.9 });
     }
   }
@@ -337,12 +340,12 @@ function apartment(cx, cz, w, d, h, color) {
     for (let z = cz - d / 2 + 1.6; z <= cz + d / 2 - 1.59; z += 2.6) {
       for (const y of rows)
         box(x, z, 0.12, 1.2, 1.5, COL.window, { ...deco, y });
-      if (s === -out && Math.abs(z - sideZ) < 1.7) continue; // sokak yüzündeki kapı
+      if (s === -out && Math.abs(z - sideZ) < 1.9) continue; // sokak yüzündeki kapı
       box(x, z, 0.12, 1.7, 1.2, COL.shop, { ...deco, y: 0.9 });
     }
   }
   // İçeride siper sandığı
-  crate(cx - out * 1.2, z1 - 1.1, 1.1, 1.0);
+  crate(cx - out * 1.2, z1 - 0.85, 1.1, 1.0); // duvara dayalı: merdivenle arasından geçilir
 }
 
 function crate(cx, cz, s, h) {
@@ -355,7 +358,7 @@ function car(cx, cz, alongZ, color) {
   const [cw, cd] = alongZ ? [1.8, 2.2] : [2.2, 1.8];
   box(cx, cz, w, d, 0.9, color, { y: 0.3 });
   box(cx, cz, cw, cd, 0.65, COL.carGlass, { y: 1.2 });
-  const tx = w / 2 - 0.15;
+  const tx = w / 2 - 0.12; // tekerlek gövdeden 3 cm dışarıda
   const tz = d / 2 - 0.6;
   for (const [sx, sz] of [
     [-1, -1],
@@ -364,7 +367,7 @@ function car(cx, cz, alongZ, color) {
     [1, 1],
   ]) {
     const ox = alongZ ? sx * tx : sx * (w / 2 - 0.6);
-    const oz = alongZ ? sz * tz : sz * (d / 2 - 0.15);
+    const oz = alongZ ? sz * tz : sz * (d / 2 - 0.12);
     box(
       cx + ox,
       cz + oz,
@@ -383,11 +386,17 @@ function lamp(cx, cz) {
 
 // ---------------- ZEMİN VE SINIRLAR ----------------
 box(0, 0, 160, 160, 1, COL.ground, { y: -1, mirror: false });
-box(0, -42.5, 59, 1, 7, COL.wall);
+// Sınır duvarı iki kat: üst kat olmadan evlerin ve apartmanların çatısından dışarı atlanıyordu
+const EDGE = 11; // en yüksek çatı 8.45 + siper 0.6 + zıplama 1.5
+box(0, -42.5, 59.2, 1, 7, COL.wall);
 box(0, -42.5, 59.6, 1.6, 0.4, COL.wallCap, { y: 7 });
+box(0, -42.7, 59.6, 0.6, EDGE - 7.4, COL.wall, { y: 7.4 });
+box(0, -42.7, 60, 1, 0.3, COL.wallCap, { y: EDGE });
 for (const sx of [-1, 1]) {
   box(sx * 28.5, 0, 1, 86, 7, COL.wall, { mirror: false });
   box(sx * 28.5, 0, 1.6, 86.6, 0.4, COL.wallCap, { y: 7, mirror: false });
+  box(sx * 28.7, 0, 0.6, 86, EDGE - 7.4, COL.wall, { y: 7.4, mirror: false });
+  box(sx * 28.7, 0, 1, 86.4, 0.3, COL.wallCap, { y: EDGE, mirror: false });
 }
 
 // Uzaktaki şehir silüeti (yalnızca görsel)
@@ -415,7 +424,7 @@ for (let z = -40; z <= 0; z += 10) {
       8 + rand() * 2,
       h,
       COL.skyline[Math.floor(rand() * 4)],
-      { solid: false },
+      { solid: false, mirror: z !== 0 },
     );
   }
 }
@@ -435,8 +444,8 @@ apartment(-19.5, -12.5, 11, 5, 7, COL.b2); // sol blok B (aradaki geçit 4m): i�
 building(19.5, -25, 11, 6, 11, COL.b4); // sağ blok A
 apartment(19.5, -15, 11, 6, 8, COL.b5); // sağ blok B: içinden merdivenle çatıya çıkılır
 house(0, -19, 10, 6, 5, COL.b3, 1); // orta blok: içine girilir, çatıya çıkılır
-house(-22, -38.5, 12, 7, 6, COL.b6, 1); // spawn köşe evleri: içine girilir, çatıya çıkılır
-house(22, -38.5, 12, 7, 6, COL.b1, -1);
+house(-22, -38, 12, 8, 6, COL.b6, 1); // spawn köşe evleri: içine girilir, çatıya çıkılır
+house(22, -38, 12, 8, 6, COL.b1, -1); // tünel deliğinin önünde geçecek yer kalsın
 
 // ---------------- SİPERLER ----------------
 box(-6, -31, 4, 0.6, 1.2, COL.concrete);
@@ -474,11 +483,11 @@ box(9.5, 0, 4.6, 2.4, 0.3, COL.roof, { y: 2.6, mirror: false });
 // ---------------- ZIPLAMA PEDLERİ VE EĞİLEREK GEÇİLEN YERLER ----------------
 const CRAWL = 1.25; // ayakta geçilmez, çömelince geçilir
 // Tır dorsesi: altından eğilerek geçilir, üstüne pedle çıkılır
-box(9.5, -27, 7, 2.6, 1.95, "#e76f51", { y: CRAWL });
+box(9.5, -27, 7, 2.6, 1.95, COL.trailerCont, { y: CRAWL });
 box(9.5, -27, 7.08, 2.68, 0.18, COL.gold, { y: CRAWL + 1.2, solid: false });
 for (const x of [6.7, 7.6, 11.4, 12.3])
   for (const z of [-28.15, -25.85])
-    box(x, z, 0.75, 0.3, 0.8, COL.tire, { y: 0.15 });
+    box(x, z, 0.75, 0.26, CRAWL, COL.tire);
 box(6.3, -27, 0.15, 2, CRAWL, COL.metal); // dorse ayağı
 pad(9.5, -31, [0, 12, 4.4]); // dorsenin üstüne
 // Ara sokağı kapatan duvar: ortasında eğilerek geçilen delik
@@ -503,10 +512,10 @@ const TUNNELS = [
     at: 22,
     from: -41.2,
     to: 41.2,
-    color: "#6c757d",
-    wall: "#4a4e69",
+    color: COL.tunnelConcrete,
+    wall: COL.tunnelConcrete2,
   },
-  { axis: "z", at: -9.5, from: -31, to: 31, color: "#6c757d", wall: "#4a4e69" },
+  { axis: "z", at: -9.5, from: -31, to: 31, color: COL.tunnelConcrete, wall: COL.tunnelConcrete2 },
 ];
 const holes = TUNNELS.flatMap((t) => addTunnel(box, t));
 carve(boxes, holes);
@@ -532,6 +541,7 @@ const RED_SPAWNS = [
 
 export const CITY_ARENA = {
   name: "Şehir Arenası",
+  palette: COL, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
   boxes,
   pads,
   botExits: TUNNELS.flatMap(tunnelExits), // tünele düşen bot en yakın merdivenden çıksın

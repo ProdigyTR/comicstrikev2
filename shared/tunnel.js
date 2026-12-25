@@ -79,10 +79,11 @@ export function addTunnel(box, o) {
     const rail = o.rail ?? '#ffd23f';
     const r0 = e === 'start' ? from + depth : to - run - OPEN;
     const r1 = e === 'start' ? from + run + OPEN : to - depth;
-    put(r0, r1, c - sw - 0.1, c - sw, 0, 1, rail);
-    put(r0, r1, c + sw, c + sw + 0.1, 0, 1, rail);
+    const IN = 0.012; // korkuluk deliğe azıcık taşar: kesilen zeminin kenarıyla aynı düzlemde titremesin
+    put(r0, r1, c - sw - 0.1, c - sw + IN, 0, 1, rail);
+    put(r0, r1, c + sw - IN, c + sw + 0.1, 0, 1, rail);
     const endA = e === 'start' ? from + run + OPEN : to - run - OPEN - 0.1;
-    put(endA, endA + 0.1, c - sw - 0.1, c + sw + 0.1, 0, 1, rail);
+    put(endA - (e === 'start' ? IN : 0), endA + 0.1 + (e === 'start' ? 0 : IN), c - sw - 0.1, c + sw + 0.1, 0, 1, rail);
   }
   return holes;
 }

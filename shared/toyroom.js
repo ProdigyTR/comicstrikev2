@@ -29,7 +29,7 @@ export function toyRoom(builder) {
     mug2: '#6f9a8d',
     coffee: '#5a3e2b',
     pencil: '#d6a84a',
-    pencilTip: '#3a3530',
+    pencilTip: '#403a36',
     eraser: '#c98a80',
     red: '#b5524a',
     blue: '#5f7fa0',
@@ -47,8 +47,8 @@ export function toyRoom(builder) {
     cardboard: '#c8a271',
     cardboard2: '#b08a5b',
     rail: '#4a4038',
-    sleeper: '#8a6a4b',
-    rug: '#a65d4f',
+    sleeper: '#7f6145',
+    rug: '#a0584b',
     rug2: '#c6a271',
     duck: '#e8c547',
     beak: '#e07a3f',
@@ -56,6 +56,8 @@ export function toyRoom(builder) {
     curtain: '#9fb88a',
     lamp: '#f2d98a',
     dark: '#3a3530',
+    windowPane: '#cfe8f3',
+    tape: '#c4a04a',
   };
   const B = 30; // oda yarı genişliği (60 x 60 m)
   const WH = 18;
@@ -64,8 +66,8 @@ export function toyRoom(builder) {
   box(0, 0, 400, 400, 1, C.floor, { y: -1 });
   box(0, -B - 0.25, B * 2 + 1, 0.5, WH, C.wall);
   box(0, B + 0.25, B * 2 + 1, 0.5, WH, C.wall);
-  box(-B - 0.25, 0, 0.5, B * 2 + 1, WH, C.wall2);
-  box(B + 0.25, 0, 0.5, B * 2 + 1, WH, C.wall2);
+  box(-B - 0.25, 0, 0.5, B * 2, WH, C.wall2);
+  box(B + 0.25, 0, 0.5, B * 2, WH, C.wall2);
   box(0, -B + 0.1, B * 2, 0.2, 0.8, C.skirting);
   box(0, B - 0.1, B * 2, 0.2, 0.8, C.skirting);
   box(-B + 0.1, 0, 0.2, B * 2, 0.8, C.skirting);
@@ -75,9 +77,10 @@ export function toyRoom(builder) {
   box(0, 0, 32, 24, 0.03, C.rug, { solid: false });
   box(0, 0, 29, 21, 0.035, C.rug2, { solid: false });
   // Güney duvarında perdeli dev pencere (görünüm)
-  box(-6, B - 0.1, 16, 0.12, 9, '#cfe8f3', { y: 5, solid: false });
-  box(-6, B - 0.16, 16.4, 0.06, 0.4, C.shelf, { y: 9.3, solid: false });
-  box(-6, B - 0.16, 0.3, 0.06, 9, C.shelf, { y: 5, solid: false });
+  box(-6, B - 0.06, 16, 0.12, 9, C.windowPane, { y: 5, solid: false });
+  box(-6, B - 0.14, 16.4, 0.06, 0.4, C.shelf, { y: 9.3, solid: false });
+  box(-6, B - 0.14, 0.3, 0.06, 9.04, C.shelf, { y: 4.98, solid: false });
+  box(-6, B - 0.17, 22, 0.34, 0.2, C.shelf, { y: 15, solid: false }); // perde kornişi
   box(-15, B - 0.25, 2.4, 0.15, 12, C.curtain, { y: 3, solid: false });
   box(3, B - 0.25, 2.4, 0.15, 12, C.curtain, { y: 3, solid: false });
 
@@ -92,12 +95,12 @@ export function toyRoom(builder) {
   for (let i = 0; i < 20; i++) {
     const h = ((i + 1) * TOP) / 20;
     box(12.25, -15 + i * 0.45 + 0.22, 0.08, 0.42, h, [C.book2, C.book3, C.book4, C.pages][i % 4], { solid: false });
-    box(-12.25, 15 - i * 0.45 - 0.22, 0.08, 0.42, h, [C.book1, C.book3, C.pages, C.book4][i % 4], { solid: false });
+    if (15 - i * 0.45 - 0.22 > 11.3) box(-12.25, 15 - i * 0.45 - 0.22, 0.08, 0.42, h, [C.book1, C.book3, C.pages, C.book4][i % 4], { solid: false });
   }
   // Masanın üstü: kupa, kalemlik, kalem, silgi, açık kitap, oyuncak küpler
   box(-5, -2.5, 2.6, 2.6, 3.2, C.mug, { y: TOP });
   box(-5, -2.5, 2.2, 2.2, 0.05, C.coffee, { y: TOP + 3.2, solid: false });
-  box(-6.6, -2.5, 0.5, 1.4, 1.8, C.mug, { y: TOP + 0.7 });
+  box(-6.5, -2.5, 0.5, 1.4, 1.8, C.mug, { y: TOP + 0.7 });
   box(6, 3.5, 2.4, 2.4, 3.6, C.mug2, { y: TOP }); // kalemlik
   for (const [dx, dz, col] of [[-0.5, 0.3, C.red], [0.4, -0.4, C.blue], [0.2, 0.6, C.yellow]]) box(6 + dx, 3.5 + dz, 0.35, 0.35, 2.4, col, { y: TOP + 3.6, solid: false });
   box(1, 2, 9, 0.6, 0.6, C.pencil, { y: TOP });
@@ -115,7 +118,7 @@ export function toyRoom(builder) {
   rect(-24, -9, -B, -27, SH2, 0.35, C.shelf);
   box(-24.2, -28.5, 0.4, 3, 11, C.shelf);
   box(0.2, -28.5, 0.4, 3, SH1 + 0.35, C.shelf);
-  stairs(7.5, -28.5, 'x', -1, 2, 7.5, SH1 + 0.35, C.book3); // yerden alt rafa
+  stairs(7.9, -28.5, 'x', -1, 2, 7.5, SH1 + 0.35, C.book3); // yerden alt rafa
   stairs(-2, -28.7, 'x', -1, 1.4, 6.5, SH2 - SH1, C.book4, { y: SH1 + 0.35 }); // alt raftan üst rafa
   // Raflardaki kitaplar (siper; aralarından geçilir)
   const books = (x0, n, y, maxH) => {
@@ -127,8 +130,8 @@ export function toyRoom(builder) {
   for (const x of [-22, -16, -11]) books(x, 3, SH1 + 0.35, 2.4);
   for (const x of [-22.5, -17, -12]) books(x, 3, SH2 + 0.35, 2.6);
   box(-20, -29, 1.8, 1.8, 1.6, C.duck, { y: SH2 + 0.35 }); // rafta lastik ördek
-  box(-20, -29.4, 1.1, 1.1, 1.0, C.duck, { y: SH2 + 1.95 });
-  box(-20, -30.1, 0.5, 0.4, 0.25, C.beak, { y: SH2 + 2.3, solid: false });
+  box(-20, -28.7, 1.1, 1.1, 1.0, C.duck, { y: SH2 + 1.95 }); // odaya bakar
+  box(-20, -27.98, 0.5, 0.4, 0.25, C.beak, { y: SH2 + 2.3, solid: false });
 
   // ---------------- Dev yatak (kuzeydoğu köşesi) ----------------
   // Ayaklar 1.3 m: altına sadece çömelerek girilir (saklambaç). Üstüne trambolin ya da oyuncak sandığı ile.
@@ -179,7 +182,7 @@ export function toyRoom(builder) {
   kwall('x', K.x0, K.z0, K.z1, []);
   kwall('x', K.x1, K.z0, K.z1, [[17.3, 19.7, 2.4]]);
   // Mazgallar (görünüm) ve köşe kuleleri
-  for (let x = K.x0 + 0.6; x < K.x1; x += 1.6) {
+  for (let x = K.x0 + 1.9; x < K.x1 - 1.6; x += 1.6) {
     box(x, K.z0, 0.7, 0.8, 0.6, C.yellow, { y: KH, solid: false });
     box(x, K.z1, 0.7, 0.8, 0.6, C.yellow, { y: KH, solid: false });
   }
@@ -224,7 +227,7 @@ export function toyRoom(builder) {
   });
   box(9, 21.5, 9.6, 0.4, 0.8, C.cardboard2, { y: 3.4, solid: false }); // açık kapak
   box(15.5, 26, 2.4, 2.4, 2.4, C.cardboard);
-  box(15.5, 26, 2.5, 0.3, 0.02, '#c4a04a', { y: 2.4, solid: false }); // bant
+  box(15.5, 26, 2.5, 0.3, 0.02, C.tape, { y: 2.4, solid: false }); // bant
   box(2.8, 26.5, 1.8, 1.8, 1.8, C.cardboard2);
 
   // ---------------- Oyuncak tren: masanın altından geçen düz ray (tren shared/train.js'te, hareketli) ----------------
@@ -256,7 +259,7 @@ export function toyRoom(builder) {
   // Yerde dev kitap ve kızma birader tahtası (görünüm)
   box(-20, -14, 6, 4, 1.0, C.book2);
   box(-20, -14, 5.6, 3.6, 0.1, C.pages, { y: 1.0, solid: false });
-  box(-19.6, -14.3, 4, 3, 0.9, C.book3, { y: 1.0 });
+  box(-19.6, -14.2, 4, 3, 0.9, C.book3, { y: 1.0 });
   box(4, 7.5, 5, 5, 0.04, C.pillow, { solid: false });
   for (const [dx, dz, col] of [[-1.8, -1.8, C.red], [1.8, -1.8, C.blue], [-1.8, 1.8, C.yellow], [1.8, 1.8, C.green]]) box(4 + dx, 7.5 + dz, 1.2, 1.2, 0.05, col, { solid: false });
 
@@ -268,6 +271,7 @@ export function toyRoom(builder) {
   ].map(([x, z, yaw]) => [x, 0.1, z, yaw]);
   return {
     id: 'giant',
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: 'DEV ODA',
     ffaOnly: true,
     indoor: true,

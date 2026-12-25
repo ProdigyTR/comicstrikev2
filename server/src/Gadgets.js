@@ -1,4 +1,3 @@
-import { isEnemy } from '@comic-strike/shared/constants.js';
 import { MSG } from '@comic-strike/shared/protocol.js';
 import {
   ARM, LASER, TURRET, MECH, VEND, GLASS,
@@ -28,6 +27,7 @@ export class GadgetSystem {
   reset() {
     this.broken = new Map(); // cam id -> onarılma anı
     this.brokenSet = new Set();
+    this.brokenVer = 0; // cam kırıldıkça / onarıldıkça artar (Room.solidsAt önbelleği)
     this.wakeAt = 0;
     this.emp = { on: false, warn: false, end: 0 };
     this.turret = { hp: TURRET.HP, downUntil: 0, team: null, byId: null, byName: null, until: 0, nextShot: 0, aim: null };
@@ -141,6 +141,7 @@ export class GadgetSystem {
         const e = 0.08;
         if (pt[0] >= gl.min[0] - e && pt[0] <= gl.max[0] + e && pt[1] >= gl.min[1] - e && pt[1] <= gl.max[1] + e && pt[2] >= gl.min[2] - e && pt[2] <= gl.max[2] + e) {
           this.brokenSet.add(gl.id);
+          this.brokenVer++;
           this.broken.set(gl.id, now + GLASS.RESPAWN);
           this.room.emit(MSG.GADGET_FX, { k: 'glass', id: gl.id });
           this.broadcast();
@@ -171,6 +172,7 @@ export class GadgetSystem {
       const cz = Math.max(gl.min[2], Math.min(center[2], gl.max[2]));
       if (Math.hypot(cx - center[0], cy - center[1], cz - center[2]) < radius * 0.8 + 0.5) {
         this.brokenSet.add(gl.id);
+        this.brokenVer++;
         this.broken.set(gl.id, now + GLASS.RESPAWN);
         this.room.emit(MSG.GADGET_FX, { k: 'glass', id: gl.id });
         changed = true;
@@ -301,6 +303,7 @@ export class GadgetSystem {
       if (busy) continue;
       this.broken.delete(id);
       this.brokenSet.delete(id);
+      this.brokenVer++;
       this.dirty = true;
     }
 
@@ -397,7 +400,7 @@ export class GadgetSystem {
     for (const p of this.room.players.values()) {
       if (!p.alive || !inBox(g.turret.area, p.pos, 1.8, 0.6)) continue;
       if (now < p.protectedUntil) continue;
-      if (owner && (p === owner || (tu.team && p.team === tu.team && !isEnemy(p, owner)))) continue;
+      if (p === owner || (tu.team && p.team === tu.team)) continue; // hackleyen odadan çıksa da takımına ateş etmez
       const chest = [p.pos[0], p.pos[1] + 1.0, p.pos[2]];
       const dv = [chest[0] - c[0], chest[1] - c[1], chest[2] - c[2]];
       const dist = Math.hypot(...dv);
@@ -503,7 +506,7 @@ export class GadgetSystem {
       r.yaw = Math.atan2(best.pos[0] - r.pos[0], best.pos[2] - r.pos[2]);
       if (see && dist < 7) continue;
       if (!r.path || now > r.repathAt) {
-        r.path = findPath(grid, r.pos, best.pos);
+        r.path = findPath(grid, r.pos, best.pos, room.solids);
         r.repathAt = now + 1200 + Math.random() * 400;
       }
       let tx = best.pos[0];

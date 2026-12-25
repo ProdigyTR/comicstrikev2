@@ -1,8 +1,75 @@
 import * as THREE from 'three';
 import { TEAMS, TEAM_INFO, FLAG_STATE, CTF } from '@comic-strike/shared/constants.js';
-import { part, sketchToon, INK } from './Toon.js';
+import { buildModel, sketch } from './Toon.js';
 
 const _q = new THREE.Vector3();
+
+const CW = 1.15; // kumaş boyu
+const CH = 0.72;
+
+/** Elle boyanmış bayrak kumaşı: kıvrım gölgeleri, kenar dikişi, takım amblemi */
+function clothTexture(color, team) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const g = c.getContext('2d');
+  const base = new THREE.Color(color);
+  const hex = (k, to) => `#${base.clone().lerp(new THREE.Color(to), k).getHexString()}`;
+  g.fillStyle = hex(0, '#fff');
+  g.fillRect(0, 0, 512, 320);
+  for (let i = 0; i < 5; i++) {
+    const x = 60 + i * 104;
+    g.fillStyle = hex(0.22, i % 2 ? '#3a2a55' : '#fff3d0');
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.bezierCurveTo(x + 34, 90, x - 26, 210, x + 12, 320);
+    g.lineTo(x + 46, 320);
+    g.bezierCurveTo(x + 16, 210, x + 66, 90, x + 30, 0);
+    g.fill();
+  }
+  g.lineJoin = 'round';
+  g.fillStyle = '#fff6e0';
+  g.strokeStyle = '#3a2a35';
+  g.lineWidth = 12;
+  g.beginPath();
+  if (team === 'red') {
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 46 : 104;
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      g.lineTo(256 + Math.cos(a) * r, 166 + Math.sin(a) * r);
+    }
+  } else for (const [x, y] of [[286, 54], [186, 176], [248, 176], [222, 276], [334, 142], [268, 142], [306, 54]]) g.lineTo(x, y);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.lineWidth = 16;
+  g.strokeRect(6, 6, 500, 308);
+  g.setLineDash([16, 13]);
+  g.lineWidth = 5;
+  g.strokeStyle = '#fff6e0';
+  g.strokeRect(26, 26, 460, 268);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Yukarı doğru solan, içinden halkalar geçen ışık sütunu */
+const beamMaterial = (color) => new THREE.ShaderMaterial({
+  uniforms: { uC: { value: new THREE.Color(color) }, uTime: sketch.uTime },
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */ `
+    uniform vec3 uC; uniform float uTime; varying vec2 vU;
+    void main() {
+      float r = fract( vU.y * 7.0 - uTime * 0.7 );
+      float ring = smoothstep( 0.0, 0.08, r ) * ( 1.0 - smoothstep( 0.1, 0.35, r ) );
+      gl_FragColor = vec4( mix( uC, vec3( 1.0 ), ring * 0.4 ), ( 0.16 + ring * 0.2 ) * pow( 1.0 - vU.y, 1.3 ) );
+      #include <colorspace_fragment>
+    }`,
+});
 
 /**
  * Bayrak kapmaca (CTF) görselleri: her takımın üssünde zemin halkası, dalgalanan bayrak
@@ -42,31 +109,34 @@ export class Flags {
       );
       disc.rotation.x = -Math.PI / 2;
       disc.position.y = 0.05;
-      const pedestal = part(new THREE.CylinderGeometry(0.45, 0.55, 0.16, 16), '#e9ecef', 0.03);
-      pedestal.position.y = 0.08;
+      const pedestal = buildModel([
+        { g: new THREE.CylinderGeometry(0.5, 0.62, 0.12, 20), c: '#cfc6c0', tex: 'stone', dense: 6, p: [0, 0.06, 0] },
+        { g: new THREE.CylinderGeometry(0.36, 0.44, 0.1, 20), c: '#efe6da', tex: 'stone', dense: 6, p: [0, 0.16, 0] },
+        { g: new THREE.TorusGeometry(0.42, 0.035, 8, 24), c: color, r: [Math.PI / 2, 0, 0], p: [0, 0.12, 0], gloss: 0.5 },
+      ], { width: 0.016 });
       base.add(ring, disc, pedestal);
       this.group.add(base);
 
       // Bayrak: direk + dalgalanan kumaş + tepe topu
       const flag = new THREE.Group();
-      const pole = part(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 8), '#5a3a22', 0.02);
-      pole.position.y = 1.15;
-      const knob = part(new THREE.SphereGeometry(0.08, 10, 8), '#ffd23f', 0.02);
-      knob.position.y = 2.33;
-      const clothGeo = new THREE.PlaneGeometry(1.05, 0.68, 10, 1);
-      clothGeo.translate(0.525, 0, 0);
-      const cloth = new THREE.Mesh(clothGeo, sketchToon({ color }));
-      cloth.material.side = THREE.DoubleSide;
+      const pole = buildModel([
+        { g: new THREE.CylinderGeometry(0.034, 0.042, 2.35, 10), c: '#8a5a34', tex: 'wood', dense: 6, p: [0, 1.17, 0] },
+        { g: new THREE.SphereGeometry(0.075, 12, 9), c: '#ffcf4a', p: [0, 2.4, 0], gloss: 0.8 },
+        { g: new THREE.ConeGeometry(0.045, 0.16, 10), c: '#ffcf4a', p: [0, 2.52, 0], gloss: 0.8 },
+        { g: new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), c: '#ffcf4a', p: [0, 2.26, 0], gloss: 0.8 },
+        { g: new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), c: '#ffcf4a', p: [0, 1.5, 0], gloss: 0.8 },
+      ], { width: 0.009 });
+      const clothGeo = new THREE.PlaneGeometry(CW, CH, 14, 2);
+      clothGeo.translate(CW / 2, 0, 0);
+      const cloth = new THREE.Mesh(clothGeo, new THREE.MeshBasicMaterial({ map: clothTexture(color, team), side: THREE.DoubleSide }));
       cloth.position.set(0.04, 1.88, 0);
-      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.05, 0.68).translate(0.525, 0, 0)), new THREE.LineBasicMaterial({ color: INK }));
-      cloth.add(edge);
-      flag.add(pole, knob, cloth);
+      flag.add(pole, cloth);
       this.group.add(flag);
 
       // Işık sütunu: haritanın her yerinden bayrağın nerede olduğu görünür
       const beam = new THREE.Mesh(
         new THREE.CylinderGeometry(0.28, 0.28, 40, 12, 1, true),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
+        beamMaterial(color),
       );
       beam.position.y = 20;
       beam.renderOrder = 5;
@@ -130,7 +200,8 @@ export class Flags {
       const pos = f.clothGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
-        pos.setZ(i, Math.sin(x * 5 - this.t * 7 + (team === 'red' ? 0 : 1.7)) * 0.07 * x);
+        const y = Math.abs(pos.getY(i));
+        pos.setZ(i, Math.sin(x * 5 - this.t * 7 + y * 1.5 + (team === 'red' ? 0 : 1.7)) * 0.1 * x);
       }
       pos.needsUpdate = true;
     }
@@ -143,6 +214,7 @@ export class Flags {
         this.group.remove(o);
         o.traverse((m) => {
           if (m.geometry) m.geometry.dispose();
+          m.material?.map?.dispose();
         });
       }
     }

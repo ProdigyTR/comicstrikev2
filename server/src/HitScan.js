@@ -1,4 +1,5 @@
 import { HITBOX } from '@comic-strike/shared/constants.js';
+import { indexOf } from './Solids.js';
 
 /** Işın - kutu kesişimi. Mesafeyi döner, kesişme yoksa -1. dir normalize olmalı. */
 export function rayAABB(o, d, min, max, maxT) {
@@ -37,14 +38,19 @@ export function raySphere(o, d, c, r, maxT) {
 /**
  * Bir atışın neye çarptığını bulur.
  * targets: [{ player, pos:[x,y,z] }] (pozisyonlar geri sarılmış olmalı)
+ * Dönen zone: 'head' | 'chest' | 'body' | 'leg' (hasar çarpanı: shared/constants.js zoneMult)
  */
 export function castShot(origin, dir, solids, targets, range) {
   let best = range;
   let player = null;
   let head = false;
   let leg = false;
+  let chest = false;
 
-  for (const b of solids) {
+  // Sabit kutular dizinden, hareketliler (varsa) tek tek
+  const ix = indexOf(solids);
+  if (ix) best = ix.ray(origin, dir, best);
+  for (const b of ix ? solids.dyn ?? [] : solids) {
     const t = rayAABB(origin, dir, b.min, b.max, best);
     if (t >= 0 && t < best) best = t;
   }
@@ -59,6 +65,7 @@ export function castShot(origin, dir, solids, targets, range) {
       player = p;
       head = true;
       leg = false;
+      chest = false;
     }
     const bmin = [pos[0] - HITBOX.BODY_HALF, pos[1], pos[2] - HITBOX.BODY_HALF];
     const bmax = [pos[0] + HITBOX.BODY_HALF, pos[1] + bodyTop, pos[2] + HITBOX.BODY_HALF];
@@ -70,9 +77,10 @@ export function castShot(origin, dir, solids, targets, range) {
       // Gövde kutusunun alt kısmı bacak sayılır (daha az hasar)
       const hy = origin[1] + dir[1] * tb - pos[1];
       leg = hy < (crouch ? HITBOX.CROUCH_LEG_TOP : HITBOX.LEG_TOP);
+      chest = hy >= (crouch ? HITBOX.CROUCH_CHEST_BOTTOM : HITBOX.CHEST_BOTTOM);
     }
   }
 
   const point = [origin[0] + dir[0] * best, origin[1] + dir[1] * best, origin[2] + dir[2] * best];
-  return { player, head, leg, point, distance: best };
+  return { player, head, leg, zone: head ? 'head' : leg ? 'leg' : chest ? 'chest' : 'body', point, distance: best };
 }

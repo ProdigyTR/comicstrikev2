@@ -1,0 +1,189 @@
+/* Maç içi arayüz: suluboya kâğıt, ince mürekkep çizgisi, elle çizilmiş gibi hafif eğri köşeler.
+   style.css'ten sonra yüklenir; HUD kurallarının üstüne yazar. */
+:root {
+  --hand: 14px 9px 16px 8px / 9px 15px 8px 14px; /* elle çizilmiş köşe */
+  --hand2: 9px 14px 8px 13px / 13px 8px 14px 9px;
+  --shade: 0 3px 0 rgba(47, 39, 33, 0.42), 0 7px 16px rgba(47, 39, 33, 0.2);
+  --wash: linear-gradient(168deg, #fffaf0 0%, #f6efdd 55%, #ecdfc4 100%);
+}
+
+/* ---- Can ve mermi ---- */
+.hud-box {
+  background: var(--wash); border: 2.5px solid var(--ink); border-radius: var(--hand); box-shadow: var(--shade); padding: 8px 16px 10px;
+}
+#health { min-width: 236px; transform: rotate(-0.8deg); align-items: center; }
+#health .label { font-size: 20px; }
+#hp-val { font-size: 42px; }
+#health .bar { height: 14px; border-width: 2px; border-radius: 8px 6px 9px 6px; background: #e4d8bf; overflow: hidden; }
+#hp-bar { border-radius: 6px 4px 7px 4px; background: linear-gradient(180deg, #8fbf78 0 38%, #6a9f5c 38%); transition: width 0.18s ease-out; }
+#health.low #hp-bar { background: linear-gradient(180deg, #d8705f 0 38%, #b8473b 38%); }
+#health .bar.stam { height: 7px; margin-top: 5px; border-radius: 5px; }
+#stam-bar { background: linear-gradient(180deg, #f0d08a 0 40%, #e2b65a 40%); }
+
+#ammo { transform: rotate(0.8deg); border-radius: var(--hand2); min-width: 168px; }
+#ammo-val { font-size: 50px; }
+#ammo-max { color: #7d6f5f; }
+#weapon-name { color: #7d6f5f; }
+
+/* Silah yuvaları: mermi kutusunun üstünde, dikey; hiçbir şeyle çakışmaz */
+#weapons { right: 22px; bottom: 148px; gap: 5px; }
+#weapons .slot {
+  background: rgba(246, 239, 221, 0.82); border: 2px solid var(--ink); border-radius: var(--hand); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35);
+}
+#weapons .slot.active { background: linear-gradient(168deg, #f3d58d, #e2b65a); }
+#arrows { right: 206px; }
+#arrows .arw { background: rgba(246, 239, 221, 0.9); border-width: 2px; border-radius: var(--hand); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35); }
+#arrows .arw.active { background: linear-gradient(168deg, #f3d58d, #e2b65a); }
+#arrows .hint { -webkit-text-stroke: 0; text-shadow: 0 1px 2px #2f2721, 0 0 4px rgba(47, 39, 33, 0.9); }
+
+/* ---- Seri ödülleri ---- */
+#rewards { position: absolute; left: 280px; bottom: 24px; display: flex; gap: 8px; }
+.rw {
+  --k: 0; position: relative; width: 50px; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 5px 0 3px; border: 2px solid var(--ink); border-radius: var(--hand); overflow: hidden; box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35);
+  background: linear-gradient(0deg, rgba(226, 182, 90, 0.75) calc(var(--k) * 100%), rgba(246, 239, 221, 0.72) calc(var(--k) * 100%));
+}
+.rw i { width: 30px; height: 30px; }
+.rw svg { width: 100%; height: 100%; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.72; }
+.rw svg .f { fill: var(--ink); }
+.rw span { font-size: 14px; line-height: 1; color: #6a5d4e; }
+.rw.ready { background: linear-gradient(168deg, #f7dd9c, #e2b65a); animation: rwReady 1.3s ease-in-out infinite; }
+.rw.ready svg { opacity: 1; }
+.rw.ready span { background: var(--ink); color: var(--paper); border-radius: 5px; padding: 1px 7px; }
+@keyframes rwReady { 50% { transform: translateY(-3px); } }
+
+/* ---- Üst çubuk ---- */
+#topbar { filter: drop-shadow(0 4px 0 rgba(47, 39, 33, 0.35)); }
+#topbar .score { border-width: 2.5px; font-size: 40px; min-width: 82px; -webkit-text-stroke: 1.2px var(--ink); }
+#topbar .score.red { border-radius: 14px 0 0 9px; transform: none; background: linear-gradient(168deg, #cd6254, #a93e33); }
+#topbar .score.blue { border-radius: 0 9px 14px 0; transform: none; background: linear-gradient(168deg, #5687b8, #345d88); }
+#topbar.ffa .score.red { background: linear-gradient(168deg, #a87bd6, #7d4fb0); }
+#topbar.ffa .score.blue { background: linear-gradient(168deg, #6a4a94, #46296b); }
+#topbar .mid { border-width: 2.5px 0; background: var(--wash); padding: 3px 18px; }
+#timer { font-size: 31px; }
+#score-limit { color: #7d6f5f; }
+
+/* ---- Öldürme akışı ---- */
+.kf-row {
+  background: rgba(250, 244, 230, 0.93); border: 2px solid var(--ink); border-radius: var(--hand); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35);
+  align-items: center; font-size: 18px;
+}
+
+/* ---- Nişangâh ---- */
+#crosshair i { background: #fffdf6; outline: none; border-radius: 2px; box-shadow: 0 0 0 1.5px rgba(47, 39, 33, 0.85); transition: opacity 0.09s linear; }
+#crosshair .t, #crosshair .b { width: 2.5px; height: 9px; left: -1.25px; }
+#crosshair .l, #crosshair .r { width: 9px; height: 2.5px; top: -1.25px; }
+#crosshair .c { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; opacity: 0.85; }
+#crosshair.ads i:not(.c) { opacity: 0; }
+#crosshair.foe i { background: #ff6a55; }
+
+/* ---- İsabet işareti: dışa açılan dört çizgi ---- */
+#hitmarker { width: 0; height: 0; margin: 0; background: none; -webkit-mask: none; mask: none; filter: none; }
+#hitmarker.kill { background: none; }
+#hitmarker i {
+  position: absolute; left: -1.5px; top: -7px; width: 3px; height: 13px; border-radius: 2px; background: #fffdf6;
+  box-shadow: 0 0 0 1.4px rgba(47, 39, 33, 0.8); transform-origin: 1.5px 7px;
+}
+#hitmarker i:nth-child(1) { transform: rotate(45deg) translateY(-15px); }
+#hitmarker i:nth-child(2) { transform: rotate(135deg) translateY(-15px); }
+#hitmarker i:nth-child(3) { transform: rotate(225deg) translateY(-15px); }
+#hitmarker i:nth-child(4) { transform: rotate(315deg) translateY(-15px); }
+#hitmarker.head i { background: #ffd062; height: 16px; top: -9px; }
+#hitmarker.kill i { background: #ff5a45; height: 18px; width: 4px; top: -10px; }
+#hitmarker.show { animation: hitmark 0.24s ease-out; }
+#hitmarker.kill.show { animation: hitkill 0.42s ease-out; }
+@keyframes hitmark { 0% { opacity: 1; transform: scale(0.72); } 35% { opacity: 1; transform: scale(1.12); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes hitkill { 0% { opacity: 1; transform: scale(0.7); } 28% { opacity: 1; transform: scale(1.4); } 70% { opacity: 1; transform: scale(1.18); } 100% { opacity: 0; transform: scale(1.1); } }
+
+/* Puan satırları */
+#score-feed { position: absolute; left: calc(50% + 62px); top: calc(50% + 26px); display: flex; flex-direction: column; gap: 1px; align-items: flex-start; }
+.sf-row { display: flex; gap: 8px; align-items: baseline; font-size: 19px; color: #fffaf0; text-shadow: 0 2px 0 rgba(47, 39, 33, 0.85), 0 0 5px rgba(47, 39, 33, 0.7); animation: sfIn 0.16s ease-out; transition: opacity 0.42s; }
+.sf-row b { color: #ffd873; font-weight: 400; font-size: 25px; }
+.sf-row.head b, .sf-row.head span { color: #ff9a7a; }
+.sf-row.fade { opacity: 0; }
+@keyframes sfIn { from { transform: translateX(-14px) scale(1.25); opacity: 0; } }
+
+/* ---- Hasar ---- */
+#damage-flash { --k: 0.7; box-shadow: none; background: radial-gradient(ellipse at center, transparent 48%, rgba(168, 44, 32, calc(0.62 * var(--k))) 100%); }
+#damage-dirs { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.dmg-arc { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; opacity: 0; }
+.dmg-arc::before {
+  content: ''; position: absolute; left: 50%; top: 0; width: 92px; height: 26px; margin-left: -46px;
+  background: linear-gradient(180deg, #d8412e, rgba(216, 65, 46, 0.25)); clip-path: polygon(50% 0, 64% 26%, 100% 60%, 96% 100%, 62% 66%, 50% 60%, 38% 66%, 4% 100%, 0 60%, 36% 26%);
+}
+.dmg-arc.show { animation: arc 1.3s ease-out; }
+@keyframes arc { 0% { opacity: 1; } 55% { opacity: 0.9; } 100% { opacity: 0; } }
+
+/* ---- Duyurular ---- */
+#protect {
+  top: auto; bottom: 62px; transform: translateX(-50%); padding: 5px 16px; font-size: 19px; border-width: 2px; border-radius: var(--hand); background: rgba(246, 239, 221, 0.92); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35);
+}
+#protect b { font-size: 23px; }
+#protect small { font-size: 12px; }
+@keyframes protTick { 0% { color: #c98f2a; } 100% { color: var(--ink); } }
+#respawn { border-width: 2.5px; border-radius: var(--hand); background: var(--wash); box-shadow: var(--shade); }
+#scoreboard { border-width: 2.5px; border-radius: var(--hand); background: var(--wash); box-shadow: var(--shade); }
+.sb-team h3 { -webkit-text-stroke: 0; }
+.sb-team th { color: #7d6f5f; border-bottom-width: 2px; }
+.sb-team td { border-bottom-color: rgba(47, 39, 33, 0.16); }
+.sb-team tr.me td { background: rgba(226, 182, 90, 0.5); }
+#comic-pop { font-size: 62px; -webkit-text-stroke: 2px var(--ink); text-shadow: 0 4px 0 rgba(47, 39, 33, 0.7); }
+#center-msg { -webkit-text-stroke: 3px var(--ink); text-shadow: 0 6px 0 rgba(47, 39, 33, 0.65); }
+#flag-carry { border-width: 2.5px; border-radius: var(--hand); box-shadow: var(--shade); }
+.flagchip { border-width: 2px; border-radius: var(--hand); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35); }
+
+/* Germe / atış gücü çubuğu */
+#charge { border-radius: 9px 7px 10px 6px; }
+
+#hook { border-width: 2px; border-radius: var(--hand); box-shadow: 0 2px 0 rgba(47, 39, 33, 0.35); font-size: 15px; background: rgba(246, 239, 221, 0.9); }
+#streak p { -webkit-text-stroke: 1.6px var(--ink); text-shadow: 0 4px 0 rgba(47, 39, 33, 0.7); }
+#streak small { border-width: 2px; }
+
+@media (max-width: 1100px) { #rewards { left: 24px; bottom: 128px; } #chat { bottom: 192px; } }
+@media (prefers-reduced-motion: reduce) { .rw.ready, #crosshair i { animation: none; transition: none; } }
+
+/* Doldurma / mermi bitti yazısı kutunun soluna çıkar: kutu büyüyüp silah yuvalarının üstüne binmez */
+#reload-msg, #noammo-msg { position: absolute; right: calc(100% + 12px); bottom: 10px; white-space: nowrap; color: #fffaf0; text-shadow: 0 2px 0 rgba(47, 39, 33, 0.85), 0 0 5px rgba(47, 39, 33, 0.7); }
+#noammo-msg { color: #ff8a73; }
+
+/* ---------------- Son öldürme tekrarı ---------------- */
+body.final #hud { visibility: hidden; }
+#final-cam { position: fixed; inset: 0; z-index: 30; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
+#final-cam.on { opacity: 1; }
+#final-cam .fc-bar {
+  position: absolute; left: -2%; right: -2%; height: 13vh; background: var(--ink);
+  display: flex; align-items: center; justify-content: center; gap: 28px; color: var(--paper);
+}
+#final-cam .top { top: 0; clip-path: polygon(0 0, 100% 0, 100% 90%, 72% 100%, 38% 91%, 0 100%); }
+#final-cam .low { bottom: 0; clip-path: polygon(0 9%, 34% 0, 66% 10%, 100% 0, 100% 100%, 0 100%); }
+#final-cam.on .top { animation: fcTop 0.45s cubic-bezier(0.2, 1.3, 0.4, 1); }
+#final-cam.on .low { animation: fcLow 0.45s cubic-bezier(0.2, 1.3, 0.4, 1); }
+#final-cam h2 { font-size: min(8vh, 72px); color: var(--yellow); letter-spacing: 6px; -webkit-text-stroke: 2px var(--ink); transform: rotate(-1.2deg); }
+#final-cam .fc-names { font-size: min(5vh, 42px); display: flex; gap: 18px; align-items: baseline; }
+#final-cam .fc-names b { font-weight: normal; -webkit-text-stroke: 0.6px var(--paper); }
+#final-cam small { position: absolute; right: 4%; bottom: 12px; font-size: 16px; opacity: 0.7; }
+@keyframes fcTop { from { transform: translateY(-100%); } }
+@keyframes fcLow { from { transform: translateY(100%); } }
+
+/* ---------------- Yazıların yerleri: hiçbiri diğerinin üstüne binmez ----------------
+   üst orta: seri duyurusu · nişangâhın solu: vuruş sözü, sağı: puanlar · alt orta: küçük bildirimler */
+#streak { top: clamp(132px, 21%, 210px); }
+#streak p { font-size: 36px; }
+#streak small { font-size: 16px; }
+#streak.mine p { font-size: 50px; }
+#comic-pop { left: calc(50% - 210px); top: 43%; font-size: 50px; }
+#flag-msg { top: auto; bottom: 196px; font-size: 27px; }
+#killfeed { max-width: 40vw; }
+.kf-row { font-size: 17px; padding: 3px 9px; }
+.kf-gun { height: 22px; }
+@media (max-width: 1100px) { #comic-pop { left: calc(50% - 160px); font-size: 40px; } #streak p { font-size: 28px; } #streak.mine p { font-size: 38px; } }
+
+/* Germe / atış gücü: nişangâhın çevresinde dolan halka */
+#charge {
+  --k: 0; top: 50%; width: 92px; height: 92px; transform: translate(-50%, -50%); border: none; border-radius: 50%; overflow: visible;
+  background: conic-gradient(from 225deg, #ffd062 0, #ff8a4a calc(var(--k) * 270deg), rgba(47, 39, 33, 0.42) 0, rgba(47, 39, 33, 0.42) 270deg, transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+}
+#charge.full { background: conic-gradient(from 225deg, #ff5a45 270deg, transparent 0); animation: chargeFull 0.35s ease-out; }
+#charge-fill, #charge span { display: none; }
+@keyframes chargeFull { 0% { transform: translate(-50%, -50%) scale(1.25); } }

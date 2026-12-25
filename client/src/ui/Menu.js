@@ -1,10 +1,14 @@
 import { MSG } from '@comic-strike/shared/protocol.js';
-import { TEAM_INFO, CHARACTERS, CHARACTER_IDS, WEAPONS, LOADOUT_OPTIONS, cleanLoadout, MODES, MODE_IDS, LIMITS, DAMAGE_ZONE, GUN_LADDER, isSolo } from '@comic-strike/shared/constants.js';
+import { TEAM_INFO, CHARACTERS, CHARACTER_IDS, WEAPONS, LOADOUT_OPTIONS, cleanLoadout, MODES, MODE_IDS, LIMITS, DAMAGE_ZONE, GUN_LADDER, isSolo, hitDamage } from '@comic-strike/shared/constants.js';
 import { MAPS, MAP_IDS } from '@comic-strike/shared/maps.js';
 import { saveSettings } from './settings.js';
 import { drawSpray } from '../fx/Sprays.js';
+import { camoCanvas } from '../fx/Camo.js';
 import { WeaponPreview } from './WeaponPreview.js';
+import { CharacterPreview, characterPortrait } from './CharacterPreview.js';
 import { setLang } from '../i18n.js';
+import { Leaderboard } from './Leaderboard.js';
+import { LOOK_COLORS, HAIR_COLORS, SKIN_TONES, CAMOS, cleanLook } from '@comic-strike/shared/looks.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,17 +16,22 @@ const $ = (id) => document.getElementById(id);
 const CONTROLS = [
   ['HAREKET'],
   ['İLERİ', 'W', ''], ['GERİ', 'S', ''], ['SOL', 'A', ''], ['SAĞ', 'D', ''],
-  ['ZIPLA', 'SPACE', ''], ['HIZLI KOŞ (STAMINA)', 'LEFT SHIFT', ''], ['ÇÖMEL', 'LEFT CTRL / C', ''], ['KANCA', 'F', ''],
+  ['ZIPLA', 'SPACE', ''], ['HIZLI KOŞ (STAMINA)', 'LEFT SHIFT', ''], ['ÇÖMEL', 'LEFT CTRL / C', ''], ['KAY (KOŞARKEN)', 'LEFT CTRL / C', ''], ['ENGELE TIRMAN', 'SPACE (BASILI)', ''], ['KANCA', 'F', ''],
   ['SAVAŞ'],
   ['ATEŞ / BOMBA AT', '', 'LEFT MOUSE BUTTON'], ['NİŞAN AL / DÜRBÜN / AĞIR BIÇAK', '', 'RIGHT MOUSE BUTTON'],
-  ['ŞARJÖR DEĞİŞTİR', 'R', ''],
+  ['ŞARJÖR DEĞİŞTİR', 'R', ''], ['HIZLI BIÇAK', 'V', ''], ['HIZLI BOMBA (BASILI TUT)', 'G', ''], ['SERİ ÖDÜLÜNÜ KULLAN', 'X', ''],
   ['ANA SİLAH', '1', ''], ['TABANCA', '2', ''], ['BIÇAK', '3', ''], ['BOMBA', '4', ''],
   ['SON İKİ SİLAH ARASINDA GEÇİŞ', 'Q', ''], ['ÖNCEKİ / SONRAKİ SİLAH', '', 'MOUSE WHEEL'],
   ['SİLAH SEÇİMİ', 'B', ''],
   ['DİĞER'],
-  ['STICKER YAPIŞTIR', 'T', ''], ['TAKIMA İŞARET', 'E', 'MIDDLE MOUSE BUTTON'], ['SKOR TABLOSU', 'TAB', ''],
-  ['SOHBET (HERKESE)', 'ENTER', ''], ['TAKIM SOHBETİ', 'Y', ''], ['OYLAMA: EVET / HAYIR', 'F1 / F2', ''], ['MENÜ / DURAKLAT', 'ESC', ''],
+  ['SİLAHI İNCELE', 'H', ''], ['STICKER YAPIŞTIR', 'T', ''], ['TAKIMA İŞARET', 'E', 'MIDDLE MOUSE BUTTON'], ['SKOR TABLOSU', 'TAB', ''],
+  ['SOHBET (HERKESE)', 'ENTER', ''], ['KOMUT YAZ', '/', ''], ['TAKIM SOHBETİ', 'Y', ''], ['OYLAMA: EVET / HAYIR', 'F1 / F2', ''], ['MENÜ / DURAKLAT', 'ESC', ''],
 ];
+
+/** Silahın mesafeye göre hasarı: "HASAR 26 → 18 (30-70 m)" */
+const falloffText = (w) => (w.RANGE_FALL ? `HASAR ${w.DAMAGE} → ${Math.round(hitDamage(w, w.RANGE_FALL[1]))} (${w.RANGE_FALL[0]}-${w.RANGE_FALL[1]} m)` : `HASAR ${w.DAMAGE}`);
+const bestText = (w) => (w.BEST ? `EN İYİ ${w.BEST[0]}-${w.BEST[1]} m` : '');
+const perSec = (w) => Math.round((w.DAMAGE * 1000) / w.FIRE_INTERVAL);
 
 /**
  * Menüler ve uygulama akışı:
@@ -35,6 +44,7 @@ export class Menu {
     this.current = 'loading';
     this.settingsBack = 'main';
     this.busy = false;
+    this.game.menu = this; // sohbet komutları menü işlevlerini kullanır (bkz. Chat.context)
 
     $('ui').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-action]');
@@ -64,7 +74,11 @@ export class Menu {
     fsLabels();
     if (!document.documentElement.requestFullscreen) for (const b of document.querySelectorAll('.fs-label')) b.classList.add('hidden');
     $('inp-name').value = this.settings.name;
+    this.charPreview = new CharacterPreview($('char-canvas'));
     this.buildCharacters();
+    this.buildLook();
+    this.board = new Leaderboard({ net: this.net, settings: this.settings, icons: () => this.game.hud.icons });
+    this.bindBoardKeys();
     this.buildModes();
     this.buildMaps();
     this.buildLimits();
@@ -72,6 +86,7 @@ export class Menu {
     this.bindBotDrag();
     this.refreshRooms();
     setInterval(() => this.refreshRooms(), 3000);
+    this.net.on('connect', () => this.refreshRooms());
     $('inp-pass').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.action('create-confirm');
     });
@@ -130,18 +145,26 @@ export class Menu {
         const desc = document.createElement('span');
         desc.textContent = w.DESC ?? '';
         const stats = document.createElement('i');
-        stats.textContent = w.SPRAY ? `${(w.DAMAGE * 1000) / w.FIRE_INTERVAL} HASAR/sn · ${w.RANGE} m · ${w.MAG_SIZE}+${w.RESERVE}`
+        stats.textContent = w.SPRAY ? `${perSec(w)} HASAR/sn · ${w.RANGE} m · ${w.MAG_SIZE}+${w.RESERVE}`
           : w.id === 'flash' ? `${w.BLIND / 1000} sn'ye kadar körlük · ${w.COUNT} ADET`
           : w.id === 'frost' ? `${w.FREEZE_MS / 1000} sn donma · ${w.RADIUS} m`
           : w.id === 'decoy' ? `${w.DURATION / 1000} sn kopya · ${w.COUNT} ADET`
           : w.ROCKET ? `PATLAMA ${w.DAMAGE} · ${w.RADIUS} m · ${w.MAG_SIZE}+${w.RESERVE} ROKET`
-          : w.PELLETS ? `${w.PELLETS}×${w.DAMAGE} SAÇMA · ŞARJÖR ${w.MAG_SIZE}+${w.RESERVE}`
+          : w.PELLETS ? `${w.PELLETS}×${w.DAMAGE} SAÇMA · ${bestText(w)}`
           : w.kind === 'gun'
-          ? `HASAR ${w.DAMAGE} · ŞARJÖR ${w.MAG_SIZE}+${w.RESERVE} · ${Math.round(60000 / w.FIRE_INTERVAL)} RPM`
+          ? `HASAR ${w.DAMAGE} · ${bestText(w)} · ${w.MAG_SIZE}+${w.RESERVE}`
           : w.id === 'he' ? `HASAR ${w.DAMAGE} · ${w.RADIUS} m`
             : w.id === 'mine' ? `HASAR ${w.DAMAGE} · ${w.COUNT} ADET`
             : w.id === 'molotov' ? `${(w.DAMAGE_TICK * 1000) / w.TICK} HASAR/sn · ${w.DURATION / 1000} sn alev`
             : w.id === 'poison' ? `${(w.DAMAGE_TICK * 1000) / w.TICK} HASAR/sn · ${w.DURATION / 1000} sn` : `${w.DURATION / 1000} sn sis`;
+        // Her değer kendi parçasında: satır "EN İYİ 12-/35 m" gibi ortadan bölünmesin
+        const parts = stats.textContent.split(' · ').filter(Boolean);
+        stats.replaceChildren(...parts.map((p) => {
+          const s = document.createElement('em');
+          s.textContent = p;
+          if (p.length < 18) s.className = 'nb'; // uzun parça kendi içinde bölünebilir
+          return s;
+        }));
         b.append(name, desc, stats);
         b.addEventListener('click', () => {
           this.sfx.ensure();
@@ -158,22 +181,44 @@ export class Menu {
   }
 
   /** Seçilen silahın 3B dönen önizlemesi ve bilgisi */
+  /** Silahların karşılaştırma çubukları (0-1). Aynı ölçek bütün silahlarda geçerli */
+  renderBars(w) {
+    const fit = (v) => Math.max(0.05, Math.min(1, v));
+    const rows = w.kind !== 'gun' ? [] : [
+      ['HASAR', w.SPRAY ? perSec(w) / 130 : w.ROCKET ? 1 : (w.PELLETS ? w.PELLETS * w.DAMAGE * 0.8 : w.DAMAGE) / 100],
+      ['MENZİL', Math.sqrt((w.SPRAY ? w.RANGE : w.ROCKET ? 60 : w.RANGE_FALL?.[1] ?? w.FALLOFF?.[1] ?? 40) / 200)],
+      ['ATEŞ HIZI', 80 / w.FIRE_INTERVAL],
+      ['HAREKET', ((w.MOVE_MULT ?? 1) - 0.74) / 0.34],
+      ['KONTROL', 1 - (w.RECOIL?.up ?? 0.3) / 2.6],
+    ];
+    const box = $('lo-bars');
+    if (box.children.length !== rows.length * 2) {
+      box.replaceChildren(...rows.flatMap(([label]) => {
+        const u = document.createElement('u');
+        u.textContent = label;
+        return [u, document.createElement('s')];
+      }));
+    }
+    rows.forEach(([, v], i) => box.children[i * 2 + 1].style.setProperty('--v', fit(v).toFixed(2)));
+  }
+
   previewWeapon(id) {
     const w = WEAPONS[id];
     this.preview.show(id);
+    this.renderBars(w);
     $('lo-name').textContent = w.NAME;
     $('lo-desc').textContent = w.DESC ?? '';
     $('lo-stats').textContent = w.SPRAY
-      ? `Saniyede ${(w.DAMAGE * 1000) / w.FIRE_INTERVAL} HASAR · MENZİL ${w.RANGE} m · ${w.CHILL ? `${(w.CHILL * w.FIRE_INTERVAL) / 1000} sn püskürtünce ${w.FREEZE_MS / 1000} sn dondurur · ` : ''}ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE}`
+      ? `Saniyede ${perSec(w)} HASAR · MENZİL ${w.RANGE} m · ${w.CHILL ? `${(w.CHILL * w.FIRE_INTERVAL) / 1000} sn püskürtünce ${w.FREEZE_MS / 1000} sn dondurur · ` : ''}ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE}`
       : w.id === 'flash' ? `Patlamayı gören herkes (sen de!) ${w.BLIND / 1000} sn'ye kadar kör olur · arkanı dönersen çok daha kısa · ${w.COUNT} ADET`
       : w.id === 'frost' ? `${w.RADIUS} m alandaki herkes (sen ve takımın da!) ${w.FREEZE_MS / 1000} sn donar · hasar vermez`
       : w.id === 'decoy' ? `Düştüğü yerde ${w.DURATION / 1000} sn senin kopyan durur · rakipler ve botlar ateş eder · ${w.COUNT} ADET · basılı tut, uzağa at`
       : w.ROCKET
       ? `Roket çarptığı yerde patlar · ${w.DAMAGE} HASAR · ETKİ ALANI ${w.RADIUS} m · ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE} · kendine de zarar verir`
       : w.PELLETS
-      ? `${w.PELLETS} saçma × ${w.DAMAGE} HASAR (yakında en fazla ${w.PELLETS * w.DAMAGE}) · ${w.FALLOFF[0]} m'den sonra hasar düşer · ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE}`
+      ? `${w.PELLETS} saçma × ${w.DAMAGE} HASAR (yakında en fazla ${w.PELLETS * w.DAMAGE}) · ${bestText(w)} · ${w.FALLOFF[0]} m'den sonra hasar düşer · ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE}`
       : w.kind === 'gun'
-      ? `HASAR ${w.DAMAGE} · KAFA ${Math.round(w.DAMAGE * w.HEADSHOT_MULT)} · BACAK ${Math.round(w.DAMAGE * DAMAGE_ZONE.LEG)} · ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE} · ${Math.round(60000 / w.FIRE_INTERVAL)} RPM`
+      ? `${bestText(w)} · ${falloffText(w)} · KAFA ${Math.round(w.DAMAGE * w.HEADSHOT_MULT)} · BACAK ${Math.round(w.DAMAGE * DAMAGE_ZONE.LEG)} · ŞARJÖR ${w.MAG_SIZE} · YEDEK ${w.RESERVE} · ${Math.round(60000 / w.FIRE_INTERVAL)} RPM`
       : w.id === 'he' ? `HASAR ${w.DAMAGE} · ETKİ ALANI ${w.RADIUS} m · basılı tut, uzağa at`
         : w.id === 'molotov' ? `Çarptığı yerde ${w.DURATION / 1000} sn yanan ${w.RADIUS} m'lik alev · içindekiler saniyede ${(w.DAMAGE_TICK * 1000) / w.TICK} can kaybeder (sen de!)`
         : w.id === 'mine' ? `${w.COUNT} mayın · ${w.ARM / 1000} sn sonra kurulur · rakip ${w.TRIGGER} m yaklaşınca ${w.DAMAGE} hasarla patlar · ${w.LIFETIME / 1000} sn sonra söner`
@@ -182,13 +227,64 @@ export class Menu {
   }
 
   renderLoadout() {
+    // Kart resimleri: oyunun kendi modellerinden (menüden sonra hazır olur)
+    for (const b of document.querySelectorAll('.lo-card')) {
+      const src = this.game.hud.icons[b.dataset.weapon];
+      if (!src || b.querySelector('img')) continue;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      b.prepend(img);
+    }
     for (const box of document.querySelectorAll('.lo-cards')) {
       for (const b of box.children) b.classList.toggle('active', this.settings.loadout[box.dataset.cat] === b.dataset.weapon);
     }
   }
 
+  /** Silah ekranının altındaki desen düğmeleri: karolar ilk açılışta sırayla boyanır (ekran beklemesin) */
+  buildCamos() {
+    const box = $('camo-pick');
+    if (!box.children.length) {
+      for (const c of [{ id: '', tr: 'Kamuflaj yok' }, ...CAMOS]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `camo-btn ${c.id ? '' : 'none'}`;
+        b.dataset.camo = c.id;
+        b.title = c.tr;
+        b.addEventListener('click', () => {
+          this.sfx.ensure();
+          this.setLook({ w: c.id || null });
+        });
+        box.append(b);
+      }
+    }
+    this.paintCamos(box);
+    const w = this.settings.look.w ?? '';
+    for (const b of box.children) b.classList.toggle('active', b.dataset.camo === w);
+    $('camo-name').textContent = CAMOS.find((c) => c.id === w)?.tr ?? 'Kamuflaj yok';
+    this.preview.setCamo(w || null);
+  }
+
+  /** Boyanmamış ilk karoyu boya, sonrakini sıraya koy. Ekran kapanınca durur: oyun sırasında kare düşmesin */
+  paintCamos(box) {
+    if (this.camoTimer) return;
+    const next = () => {
+      this.camoTimer = 0;
+      const b = this.current === 'loadout' && [...box.children].find((q) => q.dataset.camo && !q.style.backgroundImage);
+      if (!b) return;
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      c.getContext('2d').drawImage(camoCanvas(b.dataset.camo), 0, 0, 128, 128);
+      b.style.backgroundImage = `url(${c.toDataURL('image/jpeg', 0.85)})`;
+      this.camoTimer = setTimeout(next, 30);
+    };
+    this.camoTimer = setTimeout(next, 60);
+  }
+
   openLoadout() {
+    this.buildCamos();
     this.msg('loadout-msg', 'Doğduktan sonraki 10 sn içinde (ateş etmeden) hemen değişir.', false);
+    this.renderLoadout();
     this.show('loadout');
     this.previewWeapon(this.settings.loadout.primary);
     this.preview.start();
@@ -221,12 +317,13 @@ export class Menu {
       b.className = `map-card map-${id}`;
       b.dataset.action = `map-${id}`;
       b.dataset.map = id;
-      b.textContent = MAPS[id].name;
+      b.style.background = `#8d8271 url(/maps/${id}.jpg)`; // oyunun kendi çiziminden kare
+      const title = document.createElement('span');
+      title.textContent = MAPS[id].name;
+      b.append(title);
       const note = MAPS[id].ffaOnly ? 'SADECE TAKIMSIZ MODLAR' : MAPS[id].desc;
       if (note) {
-        const tag = document.createElement('small');
-        tag.textContent = note;
-        b.append(tag);
+        b.title = note;
       }
       box.append(b);
     }
@@ -276,12 +373,14 @@ export class Menu {
       b.type = 'button';
       b.dataset.char = id;
       b.title = CHARACTERS[id].name;
-      b.append(drawSpray(id, 128), document.createTextNode(CHARACTERS[id].name));
+      const face = document.createElement('img');
+      face.alt = '';
+      const sticker = drawSpray(id, 128);
+      sticker.className = 'sticker';
+      b.append(face, sticker, document.createTextNode(CHARACTERS[id].name));
       b.addEventListener('click', () => {
         this.sfx.ensure();
-        this.settings.char = id;
-        saveSettings(this.settings);
-        this.renderCharacters();
+        this.setChar(id);
       });
       box.append(b);
     }
@@ -290,14 +389,141 @@ export class Menu {
 
   renderCharacters() {
     for (const b of $('char-pick').children) b.classList.toggle('active', b.dataset.char === this.settings.char);
+    this.renderFigure();
+  }
+
+  /** Dönen karakter ve seçim düğmelerindeki yüzler, seçili görünümle */
+  renderFigure() {
+    clearTimeout(this.figureTimer);
+    // Art arda tıklamalarda bir kez çizilsin
+    this.figureTimer = setTimeout(() => {
+      if (this.current !== 'main') return;
+      const { char, look } = this.settings;
+      this.charPreview.show({ char, look, team: 'red', weapon: this.settings.loadout?.primary ?? 'rifle' });
+      this.charPreview.start();
+      for (const b of $('char-pick').children) b.querySelector('img').src = characterPortrait({ char: b.dataset.char, look, team: 'red' }, 112, this.view?.renderer);
+    }, 60);
+  }
+
+  // ---------------- Görünüm (kız / erkek, renkler) ----------------
+
+  /** Ana menüdeki görünüm bölümü; /kız /renk /saç /ten komutları da aynı setLook'u kullanır */
+  buildLook() {
+    this.settings.look = cleanLook(this.settings.look);
+    const box = $('look-pick');
+    const row = (label, items) => {
+      const r = document.createElement('div');
+      r.className = 'look-row';
+      const s = document.createElement('small');
+      s.textContent = label;
+      const list = document.createElement('div');
+      for (const it of items) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `look-btn ${it.cls ?? ''}`;
+        if (it.hex) b.style.background = it.hex;
+        if (it.text) b.textContent = it.text;
+        b.title = it.title ?? '';
+        b.dataset.key = it.key;
+        b.dataset.value = it.value ?? '';
+        b.addEventListener('click', () => {
+          this.sfx.ensure();
+          this.setLook({ [it.key]: it.value });
+        });
+        list.append(b);
+      }
+      r.append(s, list);
+      box.append(r);
+    };
+    row('CİNSİYET', [{ key: 'g', value: 'm', text: 'ERKEK', cls: 'text' }, { key: 'g', value: 'f', text: 'KIZ', cls: 'text' }]);
+    row('KIYAFET', [{ key: 'c', value: null, cls: 'team', title: 'Karakterin kendi rengi' }, ...LOOK_COLORS.map((c) => ({ key: 'c', value: c.hex, hex: c.hex, title: c.tr }))]);
+    row('SAÇ', [{ key: 'h', value: null, cls: 'none', title: 'Karakterin kendi rengi' }, ...HAIR_COLORS.map((c) => ({ key: 'h', value: c.hex, hex: c.hex, title: c.tr }))]);
+    row('TEN', SKIN_TONES.map((hex, i) => ({ key: 's', value: i, hex, title: `Ten ${i + 1}` })));
+    this.renderLook();
+  }
+
+  renderLook() {
+    const l = this.settings.look;
+    for (const b of document.querySelectorAll('#look-pick .look-btn')) b.classList.toggle('active', String(l[b.dataset.key] ?? '') === b.dataset.value);
+    this.renderFigure();
+  }
+
+  /** patch: { g, c, h, s }'nin değişen kısmı. Kaydeder, odadaysa sunucuya bildirir. */
+  setLook(patch) {
+    this.settings.look = cleanLook({ ...this.settings.look, ...patch });
+    saveSettings(this.settings);
+    this.renderLook();
+    if (this.current === 'loadout' || $('camo-pick').children.length) this.buildCamos();
+    this.sendLook();
+  }
+
+  setChar(id) {
+    this.settings.char = id;
+    saveSettings(this.settings);
+    this.renderCharacters();
+    this.sendLook();
+  }
+
+  /** Art arda tıklamalar tek mesajda birleşir (sunucuda hız sınırı var) */
+  sendLook() {
+    if (!this.room) return;
+    clearTimeout(this.lookTimer);
+    this.lookTimer = setTimeout(() => this.net.emit(MSG.SET_LOOK, { ...this.settings.look, char: this.settings.char }), 200);
+  }
+
+  /** Oda isteklerinde gönderilen kimlik */
+  identity() {
+    return { name: this.playerName(), char: this.settings.char, look: this.settings.look, loadout: this.settings.loadout };
+  }
+
+  /** /isim: odadaysa sunucu onaylar, değilse sadece kaydedilir */
+  async setName(name) {
+    const clean = name.replace(/[<>&"'`]/g, '').trim().slice(0, 16);
+    if (!clean) return { ok: false, error: 'Geçerli bir isim yaz.' };
+    const res = this.room ? await this.net.request(MSG.SET_NAME, { name: clean }) : { ok: true, name: clean };
+    if (res?.ok) {
+      this.settings.name = res.name;
+      $('inp-name').value = res.name;
+      saveSettings(this.settings);
+    }
+    return res;
+  }
+
+  // ---------------- Sıralama ----------------
+
+  /** Sıralama panelini aç. opts: { sort, nick }. Maçtaysa fare serbest kalır, kapatınca oyuna dönülür. */
+  openBoard(opts = {}) {
+    if (this.current !== 'leaderboard') this.boardBack = this.game.active ? 'none' : this.current;
+    this.show('leaderboard');
+    this.board.open(opts);
+    if (this.game.active) this.input.unlock();
+  }
+
+  closeBoard() {
+    if (this.current !== 'leaderboard') return;
+    if (!this.game.active) return this.show(this.boardBack === 'none' ? 'main' : this.boardBack ?? 'main');
+    if (this.game.state === 'ended') return this.show('none');
+    this.resume();
+  }
+
+  bindBoardKeys() {
+    window.addEventListener('keydown', (e) => {
+      if (this.current !== 'leaderboard' || (e.key !== 'Escape' && e.key !== 'Enter')) return;
+      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return; // odaktaki düğme kendi işini yapsın
+      e.preventDefault();
+      this.closeBoard();
+    });
   }
 
   /** Lobi, kontroller ve silah seçimi panelleri ekrana sığmazsa küçültülür (kaydırma çubuğu çıkmaz) */
   setupPanelFit() {
     const panels = {
+      main: document.querySelector('#screen-main .main-row'),
       lobby: document.querySelector('#screen-lobby .panel.lobby'),
+      settings: document.querySelector('#screen-settings .panel'),
       controls: document.querySelector('#screen-controls .panel'),
       loadout: document.querySelector('#screen-loadout .panel'),
+      leaderboard: document.querySelector('#screen-leaderboard .panel'),
     };
     let queued = false;
     const fit = () => {
@@ -305,8 +531,9 @@ export class Menu {
       const panel = panels[this.current];
       if (!panel) return;
       panel.style.zoom = '1';
-      const w = panel.offsetWidth + 24, h = panel.offsetHeight + 24; // gölge ve eğiklik payı
-      const z = Math.max(0.35, Math.min(1, (window.innerHeight - 16) / h, (window.innerWidth - 8) / w));
+      const top = this.current === 'main' ? document.querySelector('#screen-main .logo').offsetHeight + 24 : 0;
+      const w = panel.offsetWidth + 24, h = panel.offsetHeight + 24 + top; // gölge ve eğiklik payı
+      const z = Math.max(0.35, Math.min(1.35, (window.innerHeight - 16) / h, (window.innerWidth - 8) / w));
       panel.style.zoom = z.toFixed(3);
     };
     this.fitPanel = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
@@ -320,8 +547,10 @@ export class Menu {
   show(name) {
     if (name !== 'loadout') this.preview?.stop();
     if (name === 'main' && this.current !== 'main') setTimeout(() => this.refreshRooms(), 0);
+    if (name !== 'main') this.charPreview.stop();
     for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== `screen-${name}`);
     this.current = name;
+    if (name === 'main') this.renderFigure();
     document.body.classList.toggle('in-menu', !this.game.active);
     this.fitPanel?.();
   }
@@ -354,7 +583,7 @@ export class Menu {
   action(a) {
     switch (a) {
       case 'play':
-        return this.request(MSG.QUICK_PLAY, { name: this.playerName(), char: this.settings.char, loadout: this.settings.loadout }, 'main-msg');
+        return this.request(MSG.QUICK_PLAY, this.identity(), 'main-msg');
       case 'create':
         this.playerName();
         this.show('create');
@@ -373,7 +602,7 @@ export class Menu {
         if (this.createOpts.locked && !password) return this.msg('create-msg', 'Şifreli oda için bir şifre yaz.');
         return this.request(
           MSG.CREATE_ROOM,
-          { name: this.settings.name, char: this.settings.char, loadout: this.settings.loadout, ...this.createOpts, password },
+          { ...this.identity(), ...this.createOpts, password },
           'create-msg',
         );
       }
@@ -398,6 +627,11 @@ export class Menu {
       case 'back':
         if (this.current === 'controls') return this.show('main');
         return this.show(this.current === 'settings' ? this.settingsBack : 'main');
+      case 'leaderboard':
+        this.playerName();
+        return this.openBoard();
+      case 'close-board':
+        return this.closeBoard();
       case 'controls':
         return this.show('controls');
       case 'loadout':
@@ -416,6 +650,9 @@ export class Menu {
         return this.net.emit(MSG.START_MATCH);
       case 'add-bot':
         return this.net.emit(MSG.ADD_BOT);
+      case 'fill-bots': // boş yerlerin hepsine
+        for (let i = this.room?.players.length ?? 8; i < (this.room?.maxPlayers ?? 0); i++) this.net.emit(MSG.ADD_BOT);
+        return;
       case 'remove-bot':
         return this.net.emit(MSG.REMOVE_BOT);
       case 'copy':
@@ -425,6 +662,7 @@ export class Menu {
       case 'leave-match':
         this.net.emit(MSG.LEAVE_ROOM);
         this.room = null;
+        $('lobby-log').replaceChildren();
         if (this.game.active) this.game.stop();
         this.input.unlock();
         this.input.releaseKeyboard();
@@ -453,9 +691,7 @@ export class Menu {
     if (this.busy) return;
     this.busy = true;
     this.msg(msgId, 'Bağlanıyor...', false);
-    const res = await this.net.request(MSG.JOIN_ROOM, {
-      name: this.playerName(), char: this.settings.char, loadout: this.settings.loadout, code, password,
-    });
+    const res = await this.net.request(MSG.JOIN_ROOM, { ...this.identity(), code, password });
     this.busy = false;
     if (res?.ok) return this.msg(msgId, '', false);
     if (res?.needPassword && this.current !== 'join') {
@@ -544,13 +780,25 @@ export class Menu {
   resume() {
     this.sfx.ensure();
     this.show('none');
+    if (this.game.state === 'ended') return; // bitiş ekranında fare serbest kalır
     this.input.lock();
+    // Esc'den sonraki ~1 saniye tarayıcı fare kilidini vermeyebilir: birkaç kez yeniden iste, olmazsa duraklatma menüsüne dön
+    clearInterval(this.relock);
+    let left = 4;
+    this.relock = setInterval(() => {
+      const waiting = this.game.active && !this.input.locked && this.current === 'none' && this.game.state !== 'ended' && !this.game.chat?.open;
+      if (!waiting || !left--) {
+        clearInterval(this.relock);
+        if (waiting) this.onLockChange(false);
+      } else this.input.requestLock();
+    }, 400);
   }
 
   onLockChange(locked) {
-    if (!this.game.active) return;
+    if (!this.game.active) return locked && this.input.unlock(); // kilit maç bitince geldi: lobide fare serbest
+    if (!locked) this.game.chat?.hide();
     if (locked) this.show('none');
-    else if (this.game.state !== 'ended' && !['settings', 'controls', 'loadout'].includes(this.current)) {
+    else if (this.game.state !== 'ended' && !['pause', 'settings', 'controls', 'loadout', 'leaderboard'].includes(this.current)) {
       $('pause-title').textContent = 'PAUSED';
       $('btn-resume').textContent = 'RESUME';
       $('btn-restart').classList.toggle('hidden', this.room?.hostId !== this.net.id);
@@ -566,6 +814,7 @@ export class Menu {
       if (this.game.active) {
         if (rs.state === 'lobby') {
           this.game.stop();
+          this.input.unlock();
           this.show('lobby');
         } else this.game.syncRoster(rs.players);
       } else if (['main', 'join', 'create', 'lobby'].includes(this.current)) {
@@ -588,7 +837,7 @@ export class Menu {
       const force = MAPS[info.map]?.forceLoadout;
       const arsenal = MAPS[info.map]?.arsenal;
       this.forceNote = arsenal
-        ? `Bu haritada sadece ${arsenal.map((w) => WEAPONS[w].NAME).join(' + ')} var, bomba yok. Sol tık basılı: yayı ger · Bırak: oku at · Sağ tık: iptal · E: ok değiştir.`
+        ? `Bu haritada sadece ${arsenal.map((w) => WEAPONS[w].NAME).join(' + ')} var, bomba yok. Sol tık basılı: yayı ger · Bırak: oku at · Sağ tık basılı: yakınlaş · R: iptal · E: ok değiştir.`
         : force?.primary ? `Bu haritada ana silah her zaman ${WEAPONS[force.primary].NAME}.` : '';
       if (force || arsenal || info.mode === 'gun') {
         this.show('pause');
@@ -598,6 +847,12 @@ export class Menu {
       $('pause-note').textContent = arsenal ? this.forceNote : '';
       $('pause-note').classList.toggle('hidden', !arsenal);
       document.body.classList.remove('in-menu');
+    });
+
+    // Maç bitti: duraklatma / silah seçimi bitiş ekranını örtmesin
+    this.net.on(MSG.MATCH_END, () => {
+      if (this.settingsBack === 'pause') this.settingsBack = 'none';
+      if (this.current === 'pause' || this.current === 'loadout') this.show('none');
     });
 
     this.net.on(MSG.NOTICE, (text) => this.msg('lobby-msg', text));
@@ -717,7 +972,7 @@ export class Menu {
 
     // Pratik botları (sadece host)
     $('bot-row').classList.toggle('hidden', !isHost);
-    $('btn-addbot').disabled = rs.players.length >= rs.maxPlayers;
+    $('btn-addbot').disabled = $('btn-fillbots').disabled = rs.players.length >= rs.maxPlayers;
     $('btn-rmbot').disabled = !rs.players.some((p) => p.bot);
 
     const ready = $('btn-ready');
@@ -742,6 +997,15 @@ export class Menu {
 
   // ---------------- Ayarlar ----------------
 
+  /** Ayar komutla değişti (/fov, /hassasiyet): kaydırıcıları güncelle ve uygula */
+  syncSettings() {
+    $('set-sens').value = this.settings.sensitivity;
+    $('set-sens-val').textContent = this.settings.sensitivity.toFixed(2);
+    $('set-fov').value = this.settings.fov;
+    $('set-fov-val').textContent = `${this.settings.fov}°`;
+    this.applySettings();
+  }
+
   bindSettings() {
     const s = this.settings;
     const bind = (id, key, fmt, parse = Number) => {
@@ -759,6 +1023,8 @@ export class Menu {
     bind('set-fov', 'fov', (v) => `${v}°`);
     bind('set-vol', 'volume', (v) => `${Math.round(v * 100)}%`);
     bind('set-quality', 'quality', (v) => v, String);
+    bind('set-shake', 'shake', (v) => `${Math.round(v * 100)}%`);
+    bind('set-scope', 'scopeMode', (v) => v, String);
     bind('set-hand', 'hand', (v) => v, String);
     bind('set-autofs', 'autoFullscreen', (v) => v, String);
     bind('set-lang', 'lang', (v) => v, String);

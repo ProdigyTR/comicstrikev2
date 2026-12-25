@@ -1,7 +1,7 @@
 // Eğlence haritaları: tek fikre dayalı haritalar (keskin nişancı düellosu, uzay istasyonu). Hepsi özgün tasarım; renkleri el çizimi / suluboya görünümüne uygun soluk tonlar.
 // Kırmızı takım -Z, mavi takım +Z tarafında; haritalar Z=0'a göre aynalanır.
 // builder: maps.js'teki kutu yardımcıları (bkz. builder()).
-// Hatırlatma: karakter 0.4 m'ye kadar basamağı kendiliğinden çıkar, zıplama ~1.1 m, çömelince 1.15 m'lik boşluktan geçer.
+// Hatırlatma: karakter 0.4 m'ye kadar basamağı kendiliğinden çıkar, zıplayınca ~1.5 m'ye tırmanır, çömelince 1.15 m'lik boşluktan geçer.
 
 const spawnsFrom = (list, y = 0.1) => ({
   red: list.map(([x, z]) => [x, y, z, Math.PI]),
@@ -50,7 +50,7 @@ export function sniperDuel(builder) {
   box(0, 0, 5, BZ * 2 - 8, 0.02, C.path, { mirror: false, solid: false });
 
   // Üs: arka duvarda takım renginde bayrak şeridi, köşelerde barınaklar
-  box(0, -BZ + 0.15, 10, 0.2, 3, C.red, { y: 1.2, mirrorColor: C.blue, solid: false });
+  box(0, -BZ + 0.1, 10, 0.2, 3, C.red, { y: 1.2, mirrorColor: C.blue, solid: false });
   for (const sx of [-1, 1]) {
     box(sx * 17, -BZ + 4, 6, 7, 3.4, C.wall);
     box(sx * 17, -BZ + 4, 6.4, 7.4, 0.3, C.roof, { y: 3.4 });
@@ -73,8 +73,8 @@ export function sniperDuel(builder) {
   for (const sx of [-1, 1]) {
     const x = sx * 18;
     tower(x, -36, 3, 4.2, C.wood, { rail: C.cap, stairColor: C.wood });
-    box(x, -36, 3.4, 3.4, 0.25, C.roof, { y: 6.8 });
-    for (const px of [-1, 1]) for (const pz of [-1, 1]) box(x + px * 1.55, -36 + pz * 1.55, 0.15, 0.15, 2.6, C.wood, { y: 4.2 });
+    box(x, -36, 3.4, 3.4, 0.25, C.roof, { y: 7.1 }); // korkuluğun üstünde de ayakta durulur
+    for (const px of [-1, 1]) for (const pz of [-1, 1]) box(x + px * 1.55, -36 + pz * 1.55, 0.15, 0.15, 2.9, C.wood, { y: 4.2 });
   }
 
   // Sol kanat: çatısına çıkılan yıkık ev (pencereler orta sahaya bakar)
@@ -83,6 +83,7 @@ export function sniperDuel(builder) {
     windows: [{ side: 'n', at: -1.6 }, { side: 'n', at: 1.6 }],
     roof: C.roof,
     roofStairs: 'w',
+    stairColor: C.wood,
     capColor: C.cap,
   });
 
@@ -118,9 +119,10 @@ export function sniperDuel(builder) {
     box(x, z, 1.4, 1.1, 0.35, C.grass, { solid: false });
   }
 
-  const list = [[-13, -50], [-4, -51], [0, -50], [4, -51], [13, -50], [-6, -47.5], [6, -47.5], [0, -47]];
+  const list = [[-13, -50], [-4, -51], [0, -50], [4, -51], [13, -50], [-6, -48.6], [6, -48.6], [2.2, -48.4]];
   return {
     id: 'sniper',
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: 'NİŞANCI DÜELLOSU',
     desc: 'SADECE AWP · UZUN MENZİL',
     forceLoadout: { primary: 'awp' },
@@ -169,7 +171,7 @@ export function spaceStation(builder) {
     pipe: '#a07c58',
     tank: '#c9ced6',
     cargo: '#c0503d',
-    cargo2: '#4d6b8a',
+    cargo2: '#51718f',
     cargo3: '#6f9a6a',
     crate: '#9b7653',
     plant: '#6f9a5a',
@@ -178,7 +180,7 @@ export function spaceStation(builder) {
     grow: '#b07fd0',
     bunk: '#6c7a91',
     sheet: '#e8e1d2',
-    locker: '#9aa5b8',
+    locker: '#929fb4',
     led: '#7cc47a',
     ledRed: '#d0503d',
     red: '#b5483c',
@@ -186,7 +188,7 @@ export function spaceStation(builder) {
   };
   const BX = 42;
   const BZ = 60;
-  const H = 9; // gövde duvarı
+  const H = 11; // gövde duvarı: düşük yerçekiminde 7 m'lik bölme üstünden ~9.6 m'ye zıplanır
   const RH = 6; // A / B oda duvarı
 
   // ---------------- Zemin ve gövde ----------------
@@ -231,12 +233,12 @@ export function spaceStation(builder) {
   const DOORS = [[-37, -29], [-6, 6], [29, 37]];
   wall('z', -46, -BX, BX, 7, DOORS.map(([a, b]) => ({ a, b, y0: 0, y1: 4.2 })), C.hull2);
   for (const [a, b] of DOORS) {
-    box((a + b) / 2, -46, b - a + 0.6, 0.45, 0.35, C.hazard, { y: 4.2, solid: false });
+    box((a + b) / 2, -46, b - a + 0.6, 0.45, 0.35, C.hazard, { y: 4.17, solid: false });
     box(a - 0.3, -46, 0.5, 0.5, 4.2, C.trim);
     box(b + 0.3, -46, 0.5, 0.5, 4.2, C.trim);
   }
   // Takım şeridi ve iniş alanı çizgileri
-  box(0, -BZ + 0.15, 16, 0.2, 1.2, C.red, { y: 5.4, mirrorColor: C.blue, solid: false });
+  box(0, -BZ + 0.1, 16, 0.2, 1.2, C.red, { y: 5.4, mirrorColor: C.blue, solid: false });
   for (const [x, z, w, d] of [[0, -59, 18, 0.25], [0, -48.5, 18, 0.25], [-9, -53.75, 0.25, 10.5], [9, -53.75, 0.25, 10.5]]) {
     box(x, z, w, d, 0.02, C.hazard, { solid: false });
   }
@@ -281,14 +283,14 @@ export function spaceStation(builder) {
     box(-21.3, z, 2.6, 1.4, 0.7, C.bunk);
     box(-21.3, z, 2.4, 1.2, 0.08, C.sheet, { y: 0.7, solid: false });
     box(-21.3, z, 2.6, 1.4, 0.15, C.bunk, { y: 1.9 });
-    box(-22.5, z, 0.15, 1.4, 1.9, C.trim);
+    box(-22.5, z, 0.15, 1.3, 1.9, C.trim);
   }
   for (let i = 0; i < 4; i++) box(-10.4, -40.5 + i * 1.05, 0.8, 1, 2.2, C.locker);
   box(-16, -27, 3.2, 1.6, 0.85, C.trim);
   box(-16, -25.6, 3, 0.5, 0.45, C.panel2);
   box(-16, -28.4, 3, 0.5, 0.45, C.panel2);
   box(-20.5, -21, 3, 1, 1, C.panel2); // mutfak tezgâhı
-  box(-20.5, -21.4, 2.6, 0.1, 0.5, C.screen, { y: 1.3, solid: false });
+  box(-20.5, -21.4, 2.6, 0.1, 0.5, C.screen, { y: 1, solid: false });
 
   // ---------------- Sağ laboratuvar modülü ----------------
   hut(16, -31, 14, 22, 4.2, C.panel, {
@@ -316,7 +318,7 @@ export function spaceStation(builder) {
   for (const sx of [-1, 1]) {
     box(sx * 5.5, -30, 1, 3, 0.5, C.panel2); // bank
     box(sx * 6, -41, 2, 2, 0.8, C.planter);
-    box(sx * 6, -41, 1.6, 1.6, 1.4, C.plant, { y: 0.8, solid: false });
+    box(sx * 6, -41, 1.6, 1.6, 1.4, C.plant, { y: 0.8 }); // katı: siper gibi görünüp içinden geçilmesin
   }
   // İtme pedleri: modül çatılarına fırlatır (düşük yerçekiminde)
   pad(-4.5, -27, [-7, 11, 0]);
@@ -331,8 +333,8 @@ export function spaceStation(builder) {
   crate(-29.5, -26.8, 1.2);
   box(-39.5, -24, 2.6, 2.6, 2.6, C.cargo3);
   crate(-26, -19.5, 1.4);
-  box(-41.4, -32, 0.6, 26, 0.5, C.pipe, { y: 2.2, solid: false });
-  box(-41.4, -32, 0.6, 26, 0.5, C.pipe, { y: 3.0, solid: false });
+  box(-41.7, -32, 0.6, 26, 0.45, C.pipe, { y: 2.1, solid: false });
+  box(-41.7, -32, 0.6, 26, 0.45, C.pipe, { y: 2.75, solid: false });
   // Sağ: yakıt tankları ve borular
   for (const z of [-40, -34]) {
     box(38.5, z, 3, 3, 4, C.tank);
@@ -343,7 +345,7 @@ export function spaceStation(builder) {
   crate(31, -28, 1.6);
   crate(33.4, -22.5, 1.2);
   box(27, -36, 1.6, 3, 1.1, C.hull2); // alçak siper
-  box(41.4, -30, 0.6, 30, 0.5, C.pipe, { y: 2.6, solid: false });
+  box(41.7, -30, 0.6, 30, 0.5, C.pipe, { y: 2.6, solid: false });
 
   // ---------------- Cam koridor (orta) ----------------
   const PIL = [-22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22];
@@ -389,7 +391,7 @@ export function spaceStation(builder) {
     for (const z of [-2.2, -14]) {
       wall('z', z, x0, x1, 4.2, open, C.hull2);
       box(wc, z, ww, 0.1, 2, C.glass, { y: 1, glass: true });
-      box((door[0] + door[1]) / 2, z, door[1] - door[0] + 0.3, 0.4, 0.25, C.hazard, { y: 2.6, solid: false });
+      box((door[0] + door[1]) / 2, z, door[1] - door[0] + 0.3, 0.4, 0.25, C.hazard, { y: 2.57, solid: false });
       box(mid, z, x1 - x0, 0.6, 0.25, C.trim, { y: 4.2 });
     }
   }
@@ -398,9 +400,10 @@ export function spaceStation(builder) {
     box(-9.5, z, 6, 1.2, 0.7, C.planter);
     for (let x = -12; x <= -6.8; x += 1.7) box(x, z, 1.1, 0.9, 0.7, (x * 10) % 2 ? C.plant : C.plant2, { y: 0.7, solid: false });
     box(-9.5, z, 6, 0.2, 0.1, C.grow, { y: 3.2, solid: false });
+    for (const s of [-1, 1]) box(-9.5 + s * 2.85, z, 0.08, 0.08, 2.5, C.trim, { y: 0.7, solid: false }); // lamba direkleri
   }
   box(-12.9, -12.9, 0.4, 0.4, 2.4, C.planter);
-  box(-12.4, -12.4, 2, 2, 1.4, C.plant2, { y: 2.2, solid: false });
+  box(-12.5, -12.6, 2, 2, 1.4, C.plant2, { y: 2.2, solid: false });
   // Sağ bahçe: kriyo kapsülleri (cam) ve gaz tüpleri
   for (const x of [6.5, 9, 11.5]) {
     box(x, -11.5, 1.4, 1.4, 0.3, C.trim);
@@ -416,9 +419,9 @@ export function spaceStation(builder) {
   wall('x', AX1, -14, 14, RH, [{ a: -2, b: 2, y0: 0, y1: 3.6 }], C.hull2, { mirror: false });
   box((AX0 + AX1) / 2, -14, AX1 - AX0, 0.7, 0.3, C.trim, { y: RH });
   box(AX1, 0, 0.7, 28.6, 0.3, C.trim, { y: RH, mirror: false });
-  box(-32.5, -14, 5.4, 0.45, 0.3, C.hazard, { y: 3.6, solid: false });
+  box(-32.5, -14, 5.4, 0.45, 0.3, C.hazard, { y: 3.57, solid: false });
   // "A" levhası (kapı üstünde)
-  box(-32.5, -14.3, 1.6, 0.1, 1.6, C.accent, { y: 4.1, solid: false });
+  box(-32.5, -14.25, 1.6, 0.2, 1.6, C.accent, { y: 4.1, solid: false });
   box(-32.5, -14.36, 0.25, 0.04, 1.2, C.panel, { y: 4.3, solid: false });
   // Komuta güvertesi (ortada, iki yandan merdiven) + hologram masa + koltuk
   box(-27, 0, 8, 6, 1.2, C.deck, { mirror: false });
@@ -459,9 +462,9 @@ export function spaceStation(builder) {
   wall('x', BX0, -14, 14, RH, [{ a: -2, b: 2, y0: 0, y1: 3.6 }], C.hull2, { mirror: false });
   box((BX0 + BX1) / 2, -14, BX1 - BX0, 0.7, 0.3, C.trim, { y: RH });
   box(BX0, 0, 0.7, 28.6, 0.3, C.trim, { y: RH, mirror: false });
-  box(32.5, -14, 5.4, 0.45, 0.3, C.hazard, { y: 3.6, solid: false });
+  box(32.5, -14, 5.4, 0.45, 0.3, C.hazard, { y: 3.57, solid: false });
   // "B" levhası
-  box(32.5, -14.3, 1.6, 0.1, 1.6, C.core, { y: 4.1, solid: false });
+  box(32.5, -14.25, 1.6, 0.2, 1.6, C.core, { y: 4.1, solid: false });
   box(32.2, -14.36, 0.25, 0.04, 1.2, C.panel, { y: 4.3, solid: false });
   // Reaktör: basamaklı taban, çekirdek, parlayan halkalar, koruma sütunları, kapak
   const RX = 28;
@@ -489,8 +492,13 @@ export function spaceStation(builder) {
     box(x, z, 2.5, 2.5, 0.3, C.core, { y: 1.5, solid: false });
     box(x, z, 2.5, 2.5, 0.3, C.core, { y: 3.5, solid: false });
   }
-  box(22, -8, 9, 0.45, 0.45, C.pipe, { y: 6.2, solid: false });
-  box(33.5, -11, 11, 0.45, 0.45, C.pipe, { y: 6.6, solid: false });
+  // Borular tankın tepesinden çıkıp çekirdeğe girer
+  box(16.4, -8, 0.45, 0.45, 1.2, C.pipe, { y: 5, solid: false });
+  rect(16.17, 26.4, -8.22, -7.78, 6.2, 0.45, C.pipe, { solid: false });
+  rect(26.4, 26.85, -8.22, -1.7, 6.2, 0.45, C.pipe, { solid: false });
+  box(39.5, -11, 0.45, 0.45, 1.6, C.pipe, { y: 5, solid: false });
+  rect(28.45, 39.73, -11.22, -10.78, 6.6, 0.45, C.pipe, { solid: false });
+  rect(28, 28.45, -11.22, -1.7, 6.6, 0.45, C.pipe, { solid: false });
   box(17.6, -5, 1, 3, 1, C.panel);
   box(18.15, -5, 0.1, 2.8, 0.7, C.screen, { y: 1, solid: false });
   crate(34, -11.5, 1.4);
@@ -503,6 +511,7 @@ export function spaceStation(builder) {
   const list = [[-16, -52], [-12, -49], [-9, -55], [9, -55], [12, -49], [16, -52], [-19, -57], [19, -57]];
   return {
     id: 'station',
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: 'SIFIR YERÇEKİMİ',
     indoor: true,
     gravity: 0.5, // düşük yerçekimi

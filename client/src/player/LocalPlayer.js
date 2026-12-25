@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
-import { PLAYER, FLAG, ADS, PAD, HOOK } from "@comic-strike/shared/constants.js";
+import { PLAYER, FLAG, ADS, PAD, padSteer, HOOK, SLIDE, MANTLE } from "@comic-strike/shared/constants.js";
+import { resolvePlayers } from "@comic-strike/shared/collision.js";
 
 const _to = new THREE.Vector3();
 const CENTER = PLAYER.HEIGHT / 2; // kapsül merkezi, ayak noktasından yukarı
@@ -9,6 +10,10 @@ const C_CENTER = PLAYER.CROUCH_HEIGHT / 2;
 const C_HALF = PLAYER.CROUCH_HEIGHT / 2 - PLAYER.RADIUS;
 const _up = { x: 0, y: 1, z: 0 };
 const BASE_SENS = 0.0022;
+// Karakter kontrolcüsü sadece haritayla çarpışır; oyuncular shared/collision.js ile çözülür (itme yumuşak olsun)
+const MAP_ONLY = ((0xffff << 16) | 0x0001) >>> 0;
+const _me = { id: "me", x: 0, y: 0, z: 0, h: PLAYER.HEIGHT };
+const _push = { x: 0, z: 0, lift: null, touching: 0 };
 
 /**
  * Yerel oyuncu: Rapier kinematik karakter kontrolcüsü ile hareket.
@@ -48,9 +53,21 @@ export class LocalPlayer {
     this.padAt = 0;
     this.onPad = null; // fırlatılınca çağrılır (ses)
     this.landed = 0; // bu karede yere sert çarptıysa çarpma hızı (m/s), Game okuyup sıfırlar
+    this.limit = null; // haritanın iç sınırı {x0, x1, z0, z1} (bkz. setLimit)
     this.hook = null; // kancayla çekiliyorsa {p, until, best, stuck}
     this.hookFlight = false; // kancadan ayrıldı, henüz yere inmedi (düşme hasarı yok)
     this.onHookEnd = null;
+    this.others = []; // diğer oyuncular: [{id, x, y, z, h, friend, solid}] (Game.updateBodies doldurur)
+    this.frozen = false; // donmuşken başkası beni itemez
+    this.noSprint = false; // tetik basılı: koşu kesilir (silah koşarken ateş etmez)
+    this.slide = null; // kayma: { t, x, z, v }
+    this.slideReady = 0;
+    this.crouchHeld = false;
+    this.crouchLock = false; // kaymadan zıplandı: tuş basılı kalsa da yere inene kadar çömelinmez
+    this.mantle = null; // engele tırmanma: { y, x, z, t }
+    this.takeoffY = 0; // yerden en son kesildiği yükseklik
+    this.onSlide = null;
+    this.onMantle = null;
   }
 
   /**
@@ -104,6 +121,11 @@ export class LocalPlayer {
       this.collider.setHalfHeight(HALF);
     }
     this.crouchT = 0;
+    this.crouchLock = false;
+    this.slide = null;
+    this.mantle = null;
+    this.hook = null;
+    this.takeoffY = p[1];
     this.collider.setTranslation({ x: p[0], y: p[1] + CENTER, z: p[2] });
     this.velocity.set(0, 0, 0);
     this.landed = 0;
@@ -113,6 +135,22 @@ export class LocalPlayer {
       this.yaw = yaw;
       this.pitch = 0;
     }
+  }
+
+  /** Sunucunun küçük konum düzeltmesi: yer değişir, duruş (çömelme) bozulmaz */
+  place(p) {
+    this.position.set(p[0], p[1], p[2]);
+    this.collider.setTranslation({ x: p[0], y: p[1] + this.center, z: p[2] });
+    this.velocity.set(0, 0, 0);
+    this.slide = this.mantle = null;
+    this.takeoffY = p[1];
+  }
+
+  /** Maç bitti: olduğu yerde dur (adım sesi, salınım ve kayma sürmesin) */
+  halt() {
+    this.velocity.set(0, 0, 0);
+    this.slide = this.mantle = this.hook = null;
+    this.moving = this.running = false;
   }
 
   /** Hareketli zemin (tren) oyuncuyu dx kadar taşır */
@@ -134,6 +172,7 @@ export class LocalPlayer {
     this.hook = { p: new THREE.Vector3(point.x, point.y, point.z), until: performance.now() + HOOK.MAX_TIME, best: Infinity, stuck: 0 };
     this.grounded = false;
     this.padFlight = false;
+    this.mantle = null;
   }
 
   /** Kancayı bırak. hop: uca varınca / zıplayarak ayrılınca yukarı sıçra (çatıya çıkabilmek için) */
@@ -165,6 +204,91 @@ export class LocalPlayer {
     if (jump || dist < HOOK.ARRIVE || h.stuck > 0.3 || performance.now() > h.until) return this.endHook(jump || dist < HOOK.ARRIVE || h.stuck > 0.3);
     to.multiplyScalar(HOOK.SPEED / dist);
     this.velocity.lerp(to, Math.min(1, dt * 12));
+  }
+
+  get sliding() {
+    return !!this.slide;
+  }
+
+  /** Koşarken çömelme tuşu: hızlı kayma. Yana az dönülür; zıplama kaymayı keser ve hızı korur. */
+  updateSlide(dt, key, input, enabled) {
+    const now = performance.now();
+    const v = this.velocity;
+    const flat = Math.hypot(v.x, v.z);
+    const pressed = key && !this.crouchHeld;
+    this.crouchHeld = key;
+    if (!this.slide) {
+      if (!pressed || !this.running || !this.onGround || flat < 6.4 || now < this.slideReady || this.hook || this.scoped) return;
+      this.slide = { t: 0, x: v.x / flat, z: v.z / flat };
+      this.stamina = Math.max(0, this.stamina - SLIDE.STAMINA);
+      this.onSlide?.();
+    }
+    const s = this.slide;
+    s.t += dt * 1000;
+    const jump = enabled && input.pressed("Space");
+    if (jump || this.hook || !enabled || s.t > SLIDE.MS || (!key && s.t > SLIDE.MIN_MS) || (s.t > 120 && flat < 2.5)) {
+      this.slide = null;
+      this.slideReady = now + SLIDE.COOLDOWN;
+      if (jump) {
+        this.setCrouch(false); // altta zıplama koşulu ayakta olmayı ister
+        this.crouchLock = !this.crouching;
+      }
+      return;
+    }
+    // Yön: bakışa göre ileri doğru yavaşça döner
+    const steer = Math.min(1, SLIDE.STEER * dt);
+    s.x += (-Math.sin(this.yaw) - s.x) * steer * 0.6;
+    s.z += (-Math.cos(this.yaw) - s.z) * steer * 0.6;
+    const l = Math.hypot(s.x, s.z) || 1;
+    s.x /= l;
+    s.z /= l;
+    const k = s.t / SLIDE.MS;
+    const top = SLIDE.SPEED * Math.min(1, 0.55 + this.speedMult * 0.45);
+    const speed = top + (PLAYER.CROUCH_SPEED * 1.3 - top) * k * k * (3 - 2 * k);
+    if (this.onGround) {
+      v.x = s.x * speed;
+      v.z = s.z * speed;
+    }
+  }
+
+  /** Önümüzde tırmanılabilir bir kenar var mı: göğüs hizasında duvar, üstünde duracak yer */
+  tryMantle() {
+    if (this.grounded || this.crouching || this.velocity.y > 5.2 || this.velocity.y < -7) return;
+    const { x, y, z } = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const P = this.physics;
+    const reach = PLAYER.RADIUS + MANTLE.REACH * 0.6;
+    const wall = P.raycast({ x, y: y + 0.35, z }, { x: fx, y: 0, z: fz }, reach, this.collider);
+    if (!wall || Math.abs(wall.normal.y) > 0.5) return;
+    const d = wall.distance + 0.22;
+    const tx = x + fx * d;
+    const tz = z + fz * d;
+    const from = MANTLE.MAX + 0.35;
+    // Yukarıda boşluk olmalı; sonra yukarıdan aşağı bakıp kenarın üstünü bul
+    if (P.raycast({ x, y: y + 1.2, z }, _up, Math.max(0.1, from - 1.2), this.collider)) return;
+    if (P.raycast({ x, y: y + from, z }, { x: fx, y: 0, z: fz }, d, this.collider)) return;
+    const top = P.raycast({ x: tx, y: y + from, z: tz }, { x: 0, y: -1, z: 0 }, from, this.collider);
+    if (!top || top.normal.y < 0.7) return;
+    const ty = y + from - top.distance;
+    const rise = ty - y;
+    if (rise < MANTLE.MIN || rise > MANTLE.MAX || ty - this.takeoffY > MANTLE.TOTAL) return;
+    if (P.raycast({ x: tx, y: ty + 0.1, z: tz }, _up, PLAYER.HEIGHT, this.collider)) return; // ayakta sığmaz
+    this.mantle = { y: ty + 0.06, x: fx, z: fz, t: 0 };
+    this.padFlight = this.hookFlight = false;
+    this.onMantle?.();
+  }
+
+  updateMantle(dt) {
+    const m = this.mantle;
+    m.t += dt;
+    const left = m.y - this.position.y;
+    if (m.t > 0.55 || left < 0.02) {
+      this.mantle = null;
+      this.velocity.set(m.x * 3.6, Math.min(this.velocity.y, 1.2), m.z * 3.6);
+      return;
+    }
+    this.velocity.set(m.x * (left < 0.35 ? 2.6 : 0.4), MANTLE.SPEED * Math.min(1, 0.45 + left), m.z * (left < 0.35 ? 2.6 : 0.4));
   }
 
   resetStamina() {
@@ -211,12 +335,14 @@ export class LocalPlayer {
       wz /= len;
     }
 
-    this.setCrouch(
+    const crouchKey =
       enabled &&
-        (input.down("ControlLeft") ||
-          input.down("ControlRight") ||
-          input.down("KeyC")),
-    );
+      (input.down("ControlLeft") ||
+        input.down("ControlRight") ||
+        input.down("KeyC"));
+    this.updateSlide(dt, crouchKey, input, enabled);
+    if (!crouchKey) this.crouchLock = false;
+    this.setCrouch((crouchKey && !this.crouchLock) || !!this.slide);
     this.crouchT +=
       ((this.crouching ? 1 : 0) - this.crouchT) * Math.min(1, dt * 14);
     // Hızlı koşu (Shift): sadece ileri/yana giderken; nişan alırken veya çömelirken koşulmaz
@@ -227,6 +353,7 @@ export class LocalPlayer {
       !this.crouching &&
       !this.scoped &&
       !this.aiming &&
+      !this.noSprint &&
       (input.down("ShiftLeft") || input.down("ShiftRight"));
     this.running = wantRun && !this.exhausted && this.stamina > 0;
     // Stamina: koşarken azalır, dururken hızlı, yürürken yavaş dolar
@@ -246,14 +373,16 @@ export class LocalPlayer {
     speed *= this.speedMult;
 
     const ground = this.onGround;
-    if (!this.hook && (ground || len > 0)) {
-      // Havada az kontrol; pedden uçarken daha da az (hedefe ulaşsın)
-      const k = Math.min(
-        1,
-        (ground ? 14 * this.traction : this.padFlight ? 1.2 : 2.5) * dt,
-      );
-      this.velocity.x += (wx * speed - this.velocity.x) * k;
-      this.velocity.z += (wz * speed - this.velocity.z) * k;
+    if (!this.hook && !this.slide && !this.mantle && (ground || len > 0)) {
+      if (!ground && this.padFlight) {
+        // Pedden uçarken tuşlar hızı kesmez, yalnızca yönü büker (hedefe ulaşsın)
+        [this.velocity.x, this.velocity.z] = padSteer(this.velocity.x, this.velocity.z, wx * speed, wz * speed, dt);
+      } else {
+        // Havada az kontrol
+        const k = Math.min(1, (ground ? 14 * this.traction : 2.5) * dt);
+        this.velocity.x += (wx * speed - this.velocity.x) * k;
+        this.velocity.z += (wz * speed - this.velocity.z) * k;
+      }
     }
 
     // Zıplama pedi: üstüne basınca fırlat
@@ -286,6 +415,7 @@ export class LocalPlayer {
       ground &&
       this.velocity.y <= 0.5 &&
       !this.crouching &&
+      !this.mantle &&
       input.pressed("Space")
     ) {
       this.stamina = Math.max(0, this.stamina - PLAYER.STAMINA_JUMP);
@@ -293,26 +423,45 @@ export class LocalPlayer {
       this.grounded = false;
     }
     if (this.hook) this.updateHook(dt, input, enabled);
-    if (!this.hook) this.velocity.y -= PLAYER.GRAVITY * this.gravity * dt;
+    if (enabled && !this.hook && !this.mantle && fwd > 0 && input.down("Space")) this.tryMantle();
+    if (this.mantle) this.updateMantle(dt);
+    else if (!this.hook) this.velocity.y -= PLAYER.GRAVITY * this.gravity * dt;
 
     const wasGrounded = this.grounded;
     const fallSpeed = -this.velocity.y;
+    // Diğer oyuncular: içeri doğru hız kesilir, iç içeysek yumuşakça dışarı itilir. İtme de haritayla çarpışmadan
+    // geçtiği için kimse duvarın içine girmez.
+    _me.x = this.position.x;
+    _me.y = this.position.y;
+    _me.z = this.position.z;
+    _me.h = this.crouching ? PLAYER.CROUCH_HEIGHT : PLAYER.HEIGHT;
+    resolvePlayers(_me, this.velocity, this.others, dt, _push, this.frozen);
     const desired = {
-      x: this.velocity.x * dt,
+      x: (this.velocity.x + _push.x) * dt,
       y: this.velocity.y * dt,
-      z: this.velocity.z * dt,
+      z: (this.velocity.z + _push.z) * dt,
     };
-    this.kcc.computeColliderMovement(this.collider, desired);
+    // Birinin kafasındaysak kubbe boyunca kayarak ineriz (sert sıçrama olmasın diye adım sınırlı)
+    if (_push.lift !== null) desired.y = Math.max(desired.y, Math.min(_push.lift - this.position.y, 3 * dt));
+    this.kcc.computeColliderMovement(this.collider, desired, undefined, MAP_ONLY);
     const mv = this.kcc.computedMovement();
     const t = this.collider.translation();
-    const nx = t.x + mv.x;
+    let nx = t.x + mv.x;
     const ny = t.y + mv.y;
-    const nz = t.z + mv.z;
+    let nz = t.z + mv.z;
+    // Kancayla sınır duvarının üstüne çıkılmaz
+    const lim = this.limit;
+    if (lim && ny > 3) {
+      nx = Math.min(lim.x1, Math.max(lim.x0, nx));
+      nz = Math.min(lim.z1, Math.max(lim.z0, nz));
+    }
     this.collider.setTranslation({ x: nx, y: ny, z: nz });
 
     this.grounded = this.kcc.computedGrounded();
+    if (this.grounded) this.takeoffY = ny - this.center;
     // Yere sert iniş → düşme hasarı için bildir
     if (!wasGrounded && this.grounded && fallSpeed > 0) {
+      this.crouchLock = false;
       if (this.padFlight || this.hookFlight)
         this.padFlight = this.hookFlight = false; // pedden / kancadan inişte düşme hasarı yok
       else this.landed = Math.max(this.landed, fallSpeed);
@@ -323,6 +472,23 @@ export class LocalPlayer {
 
     this.position.set(nx, ny - this.center, nz);
     this.moving = Math.hypot(this.velocity.x, this.velocity.z) > 0.6;
+  }
+
+  /** Sınır duvarlarının iç yüzü: yukarıdan aşılamaz (y > 3 iken uygulanır) */
+  setLimit(map) {
+    const B = map.bounds;
+    const lim = { x0: -B.x, x1: B.x, z0: -B.z, z1: B.z };
+    const R = PLAYER.RADIUS + 0.03;
+    for (const b of map.boxes) {
+      if (!b.solid || b.max[1] < 3 || b.min[1] > 2) continue;
+      for (const [a, k] of [[0, 'x'], [2, 'z']]) {
+        const e = B[k];
+        // iç yüzü sınırda, kendisi dışarı uzanan duvar
+        if (b.min[a] > e - 0.6 && b.min[a] < e + 0.8 && b.max[a] > e + 0.2) lim[`${k}1`] = Math.min(lim[`${k}1`], b.min[a] - R);
+        if (b.max[a] < 0.6 - e && b.max[a] > -e - 0.8 && b.min[a] < -e - 0.2) lim[`${k}0`] = Math.max(lim[`${k}0`], b.max[a] + R);
+      }
+    }
+    this.limit = lim;
   }
 
   eye(target) {

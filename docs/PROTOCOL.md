@@ -5,9 +5,9 @@ Mesaj isimleri `shared/protocol.js` içindedir.
 ## İstemci → Sunucu
 | Mesaj | Veri | Not |
 |---|---|---|
-| `create_room` | `{name, char}` | ack: `{ok, code}`. `char`: karakter id (`max`, `ziggy`, `roxy`, `bones`) |
-| `join_room` | `{name, char, code}` | ack: `{ok, code}` veya `{ok:false, error}` |
-| `quick_play` | `{name, char}` | Açık bir herkese açık odaya girer, yoksa oluşturur |
+| `create_room` | `{name, char, look, loadout}` | ack: `{ok, code}`. `char`: karakter id (`max`, `ziggy`, `roxy`, `bones`), `look`: görünüm (aşağıda) |
+| `join_room` | `{name, char, look, loadout, code, password}` | ack: `{ok, code}` veya `{ok:false, error}` |
+| `quick_play` | `{name, char, look, loadout}` | Açık bir herkese açık odaya girer, yoksa oluşturur |
 | `leave_room` | — | |
 | `set_team` | `'red' \| 'blue'` | Sadece lobide |
 | `set_ready` | `boolean` | |
@@ -32,8 +32,8 @@ Mesaj isimleri `shared/protocol.js` içindedir.
 | `match_start` | `{map, roster, scores, scoreLimit, timeLeft, countdown}` |
 | `snapshot` | 20/sn: `{t, st, tl, cd, s:[red,blue], p:[[id,x,y,z,yaw,pitch,hp,alive,flags,rtt,kills,deaths,weaponIndex,assists,revenges,level], ...]}` |
 | `respawn` | `{id, p, yaw, life, ammo:{rifle,awp}, reserve:{rifle,awp}, nades:{he,smoke}, pr}` — `pr`: kalan doğuş koruması (ms). Snapshot bayraklarında `32` = korumalı |
-| `correction` | `{p, l}`: sunucu hareketini kabul etmedi, bu konuma dön |
-| `shot` | `{id, o, e, w}`: başka bir oyuncu ateş etti (iz ve ses için) |
+| `correction` | `{p, l, s?}`: sunucu hareketini kabul etmedi, bu konuma dön. `s:1` yumuşak düzeltme (başka bir oyuncunun içine girildi): istemci oraya kayarak döner |
+| `shot` | `{id, o, e, w, h?}`: başka bir oyuncu ateş etti (iz ve ses için); `h:1` ağır bıçak |
 | `hit` | `{v, d, h, k, pt}`: sadece ateş edene, isabet onayı |
 | `damaged` | `{hp, from}`: sadece vurulana |
 | `kill` | `{k, v, h, w, s}`: herkese, kill feed ve skor (`w` silah) |
@@ -42,7 +42,7 @@ Mesaj isimleri `shared/protocol.js` içindedir.
 | `flag` | `{team, ev, by, s}`: CTF bayrak olayı — `ev`: `take` (kapıldı) · `drop` (taşıyıcı öldü) · `return` (üsse döndü) · `capture` (sayı). Snapshot'ta `f: [[durum, taşıyıcıId, x, y, z] ×2]` (durum 0 üste, 1 taşınıyor, 2 yerde) |
 | `grenade` | `{g, t, id, o, v, a?}`: bomba / roket / ok atıldı; herkes `shared/grenade.js` ile aynı yörüngeyi hesaplar (ok: `stepArrow`, yer çekimli) |
 | `rocket` | `{g, p, v}`: güdümlü roket yön değiştirdi (en sık 20/sn); istemci konum/hızı bununla düzeltir |
-| `boom` | `{g, t, p}`: bomba patladı / sis açıldı. Okta (`t:'bow'`) `a` ok türü, `hit:1` oyuncuya çarptı (yoksa duvara saplandı) |
+| `boom` | `{g, t, p}`: bomba patladı / sis açıldı (maça sonradan katılana süren sisler de böyle bildirilir). Okta (`t:'bow'`) `a` ok türü, `hit:1` oyuncuya çarptı (yoksa duvara saplandı) |
 | `arrows` | `{a:[normal, alevli, zehirli], kill?}`: ok sayıları (öldürme ödülü: her türden +10) |
 | `shout` | `{id, p, n}`: her 10. okta "YA HAK!" narası (`n`: atılan ok sayısı) |
 | `sprayed` | `{id, c, p, n}`: sticker yapıştırıldı |
@@ -51,7 +51,7 @@ Mesaj isimleri `shared/protocol.js` içindedir.
 | `sping` | ack ile ping ölçümü |
 
 ## Oda durumları
-`lobby → countdown (3 sn) → playing → ended (8 sn) → lobby`
+`lobby → countdown (3 sn) → playing → ended (17,5 sn: son öldürme tekrarı + ödül ekranı) → lobby`
 
 ## Kanca, donma, flaş
 
@@ -76,3 +76,44 @@ Mesaj isimleri `shared/protocol.js` içindedir.
 ## Oyuncak tren
 
 Tren için ağ mesajı yoktur: konumu yalnızca sunucu saatinden hesaplanır (`shared/train.js`), istemci ve sunucu aynı sonucu bulur.
+
+## Görünüm, sohbet komutları, sıralama
+
+Görünüm (`look`): `{g:'m'|'f', c:null|'#rrggbb', h:null|'#rrggbb', s:0..5, w:null|kamuflaj}` — cinsiyet, kıyafet vurgu rengi (`null`: takım rengi), saç rengi (`null`: karakterin kendi rengi), ten, silah kamuflajı (`CAMOS` listesindeki kimlik, `null`: düz boya).
+Sunucu her zaman `cleanLook()` ile süzer (`shared/looks.js`). `room_state.players[]`, `match_start.roster[]` ve `decoy` içinde de gelir.
+
+| Mesaj | Yön | İçerik |
+| --- | --- | --- |
+| `set_look` | istemci → sunucu | `{g, c, h, s, w, char?}` her an gönderilebilir (hız sınırlı) |
+| `look` | sunucu → herkes | `{id, look, char}` maç ortasında görünüm değişti (lobide `room_state` yeter) |
+| `set_name` | istemci → sunucu | `{name}`, ack: `{ok, name}` ya da `{ok:false, error}`; yalnızca lobide |
+| `roll` | istemci → sunucu | `/zar`; sonuç herkese `chat_msg` olarak gider (`roll: 1..100`) |
+| `suicide` | istemci → sunucu | `/intihar`: ölüm sayılır, `kill.w = 'suicide'` |
+| `chat` | istemci → sunucu | ek alan `me:1`: `/me` eylem satırı (`chat_msg` içinde de `me:1`) |
+| `leaderboard` | istemci → sunucu | `{sort, limit, nick, q}`, ack: `{ok, sort, rows, me, total}` |
+
+`sort`: `xp`, `kills`, `kd`, `headshots`, `accuracy`, `wins`, `streak`, `longest`. `kd` ve `headshots` en az 10 öldürme, `accuracy` en az 100 atış ister. `limit` 1-100, `q` isimde arar.
+Satır: `{pos, name, xp, level, kills, deaths, kd, hs, acc, wins, streak, longest}`. `me` (`nick`'in kartı) ayrıca `assists, headshots, damage, matches, losses, captures, revenges, score, playTime, meleeKills, botKills, firstSeen, lastSeen, weapons: [[id, n], ...]` taşır.
+Aynı veri HTTP ile: `GET /api/leaderboard?sort=kills&limit=20&nick=Kaptan`.
+
+Kimlik doğrulaması yoktur: istatistik yazılan nick'e bağlıdır, aynı nick'i yazan aynı kaydı kullanır.
+
+## Seri ödülleri, doldurma ve hareketler
+
+| Mesaj | Yön | İçerik |
+| --- | --- | --- |
+| `use_streak` | istemci → sunucu | `{k, p?}` ödülü kullan. `k`: `radar`, `supply`, `strike`; `p`: hava desteğinin hedefi (menzil sunucuda denetlenir) |
+| `streaks` | sunucu → oyuncu | `{r:[ödüller], got?}` elindeki ödüller (`got`: şimdi kazanılan) |
+| `streak` | sunucu → herkes | `{k, id, ...}` bir ödül kullanıldı. Radar: `ms` süre · cephane: `p` konum · hava desteği: `ps` bomba noktaları, `in` ilk bombaya kalan ms, `step` aradaki ms, `d` uçuş yönü |
+| `reload` | sunucu → diğerleri | `{id, ms}` bu oyuncu şarjör değiştiriyor (canlandırma için) |
+| `emote` | iki yönlü | istemciden `{e}`, herkese `{id, e}`: `wave` ya da `dance` |
+
+Altın ördek yerdeki kutularla aynı mesajları kullanır: `drop` `{id, p, k:'duck', n?}` (`n:1` yeni çıktı, duyurulur) ve `pickup` `{id, by, k:'duck'}`; kazanılan ödül `streaks` ile gelir (`DUCK` sabitleri).
+Seri 7'yi geçince ödüller baştan döner (8. öldürme 1. sayılır).
+
+Ödül eşikleri `KILLSTREAK`, bombanın hasarı `STRIKE_BOMB` sabitlerindedir. Can yenilenmesi (`REGEN`) için mesaj yoktur: can, snapshot ile gelir.
+Kayma (`SLIDE`) ve kenara tırmanma (`MANTLE`) istemcide hesaplanır; sunucu hızı ve konumu aynı sabitlerle denetler.
+
+## Hız sınırları
+
+Bütün istemci mesajları soket başına kova (`Bucket`) ile sınırlanır (`RoomManager.js` içindeki `LIMIT`); fazlası sessizce atılır. Oda girişi ve şifre denemeleri aşılırsa ack'te `Çok hızlı deniyorsun, biraz bekle.` döner. Bir mesajın işlenmesi hata verirse kayda yazılır, sunucu çalışmaya devam eder.

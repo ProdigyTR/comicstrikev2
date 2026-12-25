@@ -15,7 +15,8 @@
     "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
-    "bots": "node tools/bots.js"
+    "bots": "node tools/bots.js",
+    "test": "node --test --test-timeout=60000 \"server/test/*.test.js\""
   },
   "devDependencies": {
     "concurrently": "^9.0.0",

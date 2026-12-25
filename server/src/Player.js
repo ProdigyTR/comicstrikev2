@@ -1,4 +1,5 @@
 import { PLAYER, WEAPONS, FLAG, DEFAULT_LOADOUT, ARROW, playerScore } from '@comic-strike/shared/constants.js';
+import { cleanLook } from '@comic-strike/shared/looks.js';
 
 /** Sunucu tarafında bir oyuncunun tüm durumu. */
 export class Player {
@@ -8,7 +9,11 @@ export class Player {
     this.name = name;
     this.team = team;
     this.char = char;
-    this.loadout = { ...DEFAULT_LOADOUT };
+    this.look = cleanLook(null); // görünüm: bkz. shared/looks.js
+    this.statName = null; // kalıcı istatistik nick'i (null: bot ya da isim yazmamış oyuncu, kaydedilmez)
+    this.joinedAt = 0; // bu maça katıldığı an (oynama süresi)
+    this.loadout = { ...DEFAULT_LOADOUT }; // eldeki silahlar
+    this.nextLoadout = null; // yaşarken yapılan seçim: sonraki doğuşta elde olur
     this.spawnedAt = 0;
     this.fired = false; // doğduktan sonra ateş etti mi (silah değiştirme süresi için)
     this.ready = false;
@@ -34,7 +39,9 @@ export class Player {
     this.arrows = null; // yay: [normal, alevli, zehirli] ok sayısı
     this.dots = []; // üstündeki süreli hasarlar (alevli / zehirli ok)
     this.reloadUntil = 0;
-    this.lastShot = 0;
+    this.lastShot = 0; // bir sonraki atışa izin verilen an
+    this.cool = 0; // bıçak çekilince diğer silahın kalan beklemesi burada durur
+    this.lastArrow = 0;
     this.lastSpray = 0;
     this.resetLoadout();
     this.resetStatus();
@@ -53,6 +60,7 @@ export class Player {
     this.hs = 0; // kafadan vuruşla öldürme
     this.caps = 0; // CTF: getirilen bayrak
     this.streak = 0; // ölmeden yapılan öldürme serisi
+    this.rewards = []; // kazanılmış, kullanılmamış seri ödülleri (bkz. Streaks.js)
     this.multi = 0; // art arda (kısa arayla) öldürme
     this.lastKill = 0;
     this.revenges = 0; // ezeli düşmandan alınan intikam sayısı
@@ -60,10 +68,14 @@ export class Player {
     this.level = 0; // Silah Yarışı basamağı
     this.gunSet = null; // Silah Yarışı'nda eldeki silahlar (diğer modlarda null)
     this.arrowsShot = 0; // maçta atılan ok (her 10'da bir nara)
+    this.humanStreak = 0; // kalıcı istatistik serisi: sadece gerçek oyuncular
+    this.botXp = 0; // bu maçta botlardan kazanılan XP (üst sınırı var)
   }
 
   /** Doğuşta: donma, körlük, kanca durumlarını temizle */
   resetStatus() {
+    this.hurtAt = 0; // son hasar anı (can yenileme için)
+    this.regen = 0;
     this.frozenAt = 0;
     this.frozenUntil = 0;
     this.blindUntil = 0;
@@ -111,7 +123,7 @@ export class Player {
       this.nades = {};
       this.arrows = ARROW.TYPES.map((t) => ARROW[t].COUNT);
       this.reloadUntil = 0;
-      this.lastShot = 0;
+      this.lastShot = this.cool = 0;
       this.fired = false;
       return;
     }
@@ -124,7 +136,7 @@ export class Player {
       this.reserve = { [w]: w === 'knife' ? 0 : 999 };
       this.nades = {};
       this.reloadUntil = 0;
-      this.lastShot = 0;
+      this.lastShot = this.cool = 0;
       this.fired = false;
       return;
     }
@@ -134,7 +146,7 @@ export class Player {
     this.reserve = { [l.primary]: WEAPONS[l.primary].RESERVE ?? 0, [l.pistol]: WEAPONS[l.pistol].RESERVE ?? 0 };
     this.nades = { [l.nade]: WEAPONS[l.nade].COUNT };
     this.reloadUntil = 0;
-    this.lastShot = 0;
+    this.lastShot = this.cool = 0;
     this.fired = false;
   }
 
@@ -148,6 +160,7 @@ export class Player {
 
   record(now) {
     this.history.push({ t: now, x: this.pos[0], y: this.pos[1], z: this.pos[2], c: this.crouching });
+    if (this.history.length > 128) this.history.splice(0, 64); // çok sık girdi gönderen istemci belleği şişirmesin
     while (this.history.length > 2 && this.history[0].t < now - 1000) this.history.shift();
   }
 
@@ -171,7 +184,7 @@ export class Player {
 
   info() {
     return {
-      id: this.id, name: this.name, team: this.team, char: this.char, ready: this.ready, kills: this.kills, deaths: this.deaths,
+      id: this.id, name: this.name, team: this.team, char: this.char, look: this.look, ready: this.ready, kills: this.kills, deaths: this.deaths,
       assists: this.assists, tks: this.tks, score: this.score, hs: this.hs, caps: this.caps, revenges: this.revenges, level: this.level, bot: this.isBot,
     };
   }

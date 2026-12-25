@@ -1,57 +1,34 @@
 import * as THREE from 'three';
-import { TEAM_INFO, CHARACTERS, FLAG } from '@comic-strike/shared/constants.js';
-import { part, toon } from '../fx/Toon.js';
+import { TEAM_INFO, CHARACTERS, FLAG, HITBOX, WEAPONS } from '@comic-strike/shared/constants.js';
+import { cleanLook } from '@comic-strike/shared/looks.js';
+import { Character } from './character/Character.js';
+import { preloadCharacters } from './character/build.js';
+import { blobShadow, iceBlock, nameTexture } from './character/extras.js';
 
-// Tüm oyuncuların paylaştığı geometriler
-const G = {
-  leg: new THREE.BoxGeometry(0.2, 0.62, 0.22),
-  boot: new THREE.BoxGeometry(0.22, 0.16, 0.3),
-  torso: new THREE.BoxGeometry(0.56, 0.54, 0.3),
-  vest: new THREE.BoxGeometry(0.5, 0.36, 0.36),
-  belt: new THREE.BoxGeometry(0.58, 0.08, 0.32),
-  head: new THREE.SphereGeometry(0.2, 16, 12),
-  helmet: new THREE.SphereGeometry(0.225, 16, 10),
-  shades: new THREE.BoxGeometry(0.3, 0.07, 0.06),
-  arm: new THREE.BoxGeometry(0.13, 0.13, 0.46),
-  gun: new THREE.BoxGeometry(0.08, 0.11, 0.62),
-  gunTop: new THREE.BoxGeometry(0.085, 0.06, 0.22),
-  awp: new THREE.BoxGeometry(0.08, 0.11, 0.95),
-  awpScope: new THREE.CylinderGeometry(0.045, 0.045, 0.3, 10),
-  knife: new THREE.BoxGeometry(0.02, 0.06, 0.3),
-  nade: new THREE.SphereGeometry(0.08, 10, 8),
-  crest: new THREE.BoxGeometry(0.07, 0.12, 0.32),
-  shadow: new THREE.CircleGeometry(0.42, 20),
-  ice: new THREE.BoxGeometry(0.95, 1.9, 0.85),
-};
-const iceMat = new THREE.MeshBasicMaterial({ color: '#a8e6ff', transparent: true, opacity: 0.45, depthWrite: false });
-const iceEdgeMat = new THREE.LineBasicMaterial({ color: '#e8fbff' });
-const iceEdges = new THREE.EdgesGeometry(G.ice);
-const NADE_COLOR = { decoy: '#f4a261', he: '#52b788', smoke: '#adb5bd', poison: '#7cb518', mine: '#4a4e3a', molotov: '#9c6644', flash: '#e9ecef', frost: '#7fd3f5' };
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
+// ======================================================================
+// Diğer oyuncular: ağdan gelen konumların ara değerlenmesi + çizgi film karakteri (bkz. character/).
+// İsabet testi görünen modele değil, sunucudakiyle aynı küre + kutuya yapılır (HITBOX): ucuz ve birebir.
+// ======================================================================
+
+const FAR = 45; // bundan uzaktaki karakterin pozu yarı hızda güncellenir (m)
+const VERY_FAR = 90;
+const LOD = 26; // bundan uzakta parmak, düğme gibi minik parçalar çizilmez (m)
+const DEAD_TIME = 2.5; // ceset bu kadar görünür (sn)
+const _d = new THREE.Vector3();
+const _box = new THREE.Box3();
+const _ball = new THREE.Sphere();
+const _hit = new THREE.Vector3();
+const _white = new THREE.Color('#fff6e4');
+let zoom = 1; // dürbün açıkken uzaktaki karakter yakınmış gibi ayrıntılı çizilir
+const view = new THREE.Vector3(1e9, 0, 0); // son çizimdeki kamera yeri (uzaklığa göre güncelleme için)
+
+setTimeout(preloadCharacters, 1500); // menü açılırken, tarayıcı boştayken
 
 function lerpAngle(a, b, k) {
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * k;
-}
-
-function nameTexture(name, color) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const g = c.getContext('2d');
-  g.font = '40px Bangers, Impact, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineWidth = 8;
-  g.strokeStyle = '#141414';
-  g.strokeText(name, 128, 34);
-  g.fillStyle = color;
-  g.fillText(name, 128, 34);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 /** Diğer oyuncular: stilize karakter + ağdan gelen pozisyonların interpolasyonu. */
@@ -63,12 +40,16 @@ export class RemotePlayer {
     this.alive = null;
     this.lastEvent = 0;
     this.deadT = 0;
-    this.walkPhase = 0;
     this.speed = 0;
     this.pitch = 0;
     this.crouch = 0;
+    this.flags = 0;
+    this.friendly = true;
     this.weapon = 'rifle';
-    this.prev = new THREE.Vector3();
+    this.prev = null;
+    this.skip = 0;
+    this.acc = 0;
+    this.state = { vf: 0, vr: 0, vy: 0, dyaw: 0, pitch: 0, air: false, run: false, crouch: 0 };
     this.build();
     this.setInfo(info);
     scene.add(this.root);
@@ -76,185 +57,85 @@ export class RemotePlayer {
 
   build() {
     this.root = new THREE.Group();
+    this.char3d = new Character();
+    // body: ışın testinin hedefi. Altındaki modellerin raycast'i kapalıdır, sonucu bu fonksiyon verir
     this.body = new THREE.Group();
+    this.body.raycast = (rc, out) => this.raycast(rc, out);
+    this.body.add(this.char3d.outer);
     this.root.add(this.body);
-    this.teamParts = [];
-    this.darkParts = [];
+    this.char3d.setWeapon(this.weapon);
 
-    const legs = [];
-    for (const sx of [-0.13, 0.13]) {
-      const hip = new THREE.Group();
-      hip.position.set(sx, 0.78, 0);
-      const leg = part(G.leg, '#2b2d42', 0.025);
-      leg.position.y = -0.31;
-      const boot = part(G.boot, '#1d1d1d', 0.025);
-      boot.position.set(0, -0.7, -0.03);
-      hip.add(leg, boot);
-      this.body.add(hip);
-      legs.push(hip);
-    }
-    this.legs = legs;
+    this.shadow = blobShadow();
+    this.root.add(this.shadow);
+    this.ice = null; // ilk donmada kurulur
 
-    const torso = part(G.torso, '#888', 0.025);
-    torso.position.y = 1.05;
-    const vest = part(G.vest, '#444', 0.025);
-    vest.position.set(0, 1.1, 0);
-    const belt = part(G.belt, '#5a3a22', 0.02);
-    belt.position.y = 0.8;
-    this.body.add(torso, vest, belt);
-    this.teamParts.push(torso);
-    this.darkParts.push(vest);
-
-    this.head = new THREE.Group();
-    this.head.position.y = 1.5;
-    const head = part(G.head, '#f1c27d', 0.025);
-    const helmet = part(G.helmet, '#444', 0.025);
-    helmet.position.y = 0.06;
-    helmet.scale.y = 0.75;
-    const shades = part(G.shades, '#141414', 0.015);
-    shades.position.set(0, 0.01, -0.17);
-    // Karakter işareti: kaskın üstünde renkli ibik
-    this.crest = part(G.crest, '#ffd23f', 0.015);
-    this.crest.position.set(0, 0.2, 0.02);
-    this.headMesh = head;
-    this.shades = shades;
-    this.head.add(head, helmet, shades, this.crest);
-    this.body.add(this.head);
-    this.darkParts.push(helmet);
-
-    this.arms = new THREE.Group();
-    this.arms.position.y = 1.25;
-    const armR = part(G.arm, '#888', 0.02);
-    armR.position.set(0.22, -0.08, -0.18);
-    const armL = part(G.arm, '#888', 0.02);
-    armL.position.set(-0.14, -0.1, -0.3);
-    armL.rotation.y = 0.5;
-    // Elde tutulan silah modelleri (snapshot'taki silaha göre biri görünür)
-    const holder = (tipZ) => {
-      const g = new THREE.Group();
-      g.visible = false;
-      g.tip = new THREE.Object3D();
-      g.tip.position.set(0.08, -0.1, tipZ);
-      g.add(g.tip);
-      this.arms.add(g);
-      return g;
-    };
-    const rifle = holder(-0.84);
-    const gun = part(G.gun, '#2b2d42', 0.02);
-    gun.position.set(0.08, -0.12, -0.5);
-    const gunTop = part(G.gunTop, '#ff9f1c', 0.015);
-    gunTop.position.set(0.08, -0.12, -0.66);
-    rifle.add(gun, gunTop);
-    const awp = holder(-1.05);
-    const awpBody = part(G.awp, '#3a5a40', 0.02);
-    awpBody.position.set(0.08, -0.12, -0.55);
-    const awpScope = part(G.awpScope, '#141414', 0.015);
-    awpScope.rotation.x = Math.PI / 2;
-    awpScope.position.set(0.08, -0.02, -0.5);
-    awp.add(awpBody, awpScope);
-    const knife = holder(-0.5);
-    const blade = part(G.knife, '#dfe7ef', 0.012);
-    blade.position.set(0.22, -0.1, -0.42);
-    knife.add(blade);
-    const nade = holder(-0.4);
-    this.nadeMesh = part(G.nade, '#52b788', 0.015);
-    this.nadeMesh.position.set(0.22, -0.08, -0.4);
-    nade.add(this.nadeMesh);
-    // Diğer silahlar: basit gövde + namlu (renk ve boy ile ayırt edilir)
-    const simple = (len, color, tipZ, y = -0.12, w = 0.08) => {
-      const g = holder(tipZ);
-      const body = part(new THREE.BoxGeometry(w, 0.11, len), color, 0.02);
-      body.position.set(0.08, y, -0.2 - len / 2);
-      g.add(body);
-      return g;
-    };
-    const carbine = simple(0.62, '#22223b', -0.84);
-    const smg = simple(0.42, '#4f5d75', -0.64);
-    const lmg = simple(0.75, '#5c6b3a', -0.97, -0.12, 0.11);
-    const popper = simple(0.2, '#3d405b', -0.42, -0.08, 0.06);
-    const cannon = simple(0.26, '#c0c6cf', -0.48, -0.08, 0.07);
-    const revolver = simple(0.26, '#8a5a3b', -0.48, -0.08, 0.06);
-    const shotgun = simple(0.66, '#5a4030', -0.88, -0.12, 0.09);
-    const bazooka = simple(0.95, '#5c6b3a', -1.17, -0.04, 0.14);
-    const flamer = simple(0.6, '#c4493d', -0.82, -0.12, 0.12);
-    const freezer = simple(0.6, '#7fd3f5', -0.82, -0.12, 0.12);
-    // Yay: dikey, kavisli ahşap kollar ve ip
-    const bow = holder(-0.55);
-    for (const sgn of [1, -1]) {
-      for (let i = 0; i < 4; i++) {
-        const t0 = i / 4;
-        const t1 = (i + 1) / 4;
-        const y0 = sgn * (0.06 + t0 * 0.42);
-        const y1 = sgn * (0.06 + t1 * 0.42);
-        const z0 = -0.5 + t0 * t0 * 0.16;
-        const z1 = -0.5 + t1 * t1 * 0.16;
-        const seg = part(new THREE.BoxGeometry(0.04, Math.hypot(y1 - y0, z1 - z0) + 0.01, 0.035), '#7a4b2a', 0.012);
-        seg.position.set(0.02, -0.08 + (y0 + y1) / 2, (z0 + z1) / 2);
-        seg.rotation.x = Math.atan2(z1 - z0, Math.abs(y1 - y0)) * sgn;
-        bow.add(seg);
-      }
-    }
-    const grip = part(new THREE.BoxGeometry(0.05, 0.14, 0.06), '#5b3a22', 0.012);
-    grip.position.set(0.02, -0.08, -0.5);
-    const bowString = part(new THREE.BoxGeometry(0.008, 0.96, 0.008), '#efe6d2', 0.004);
-    bowString.position.set(0.02, -0.08, -0.34);
-    bow.add(grip, bowString);
-    this.guns = {
-      flamer, freezer, flash: nade, frost: nade, decoy: nade,
-      rifle, awp, knife, he: nade, smoke: nade, poison: nade, mine: nade, molotov: nade,
-      carbine, smg, lmg, popper, cannon, revolver, shotgun, bazooka, bow,
-    };
-    rifle.visible = true;
-    this.gunTip = rifle.tip;
-    this.arms.add(armR, armL);
-    this.body.add(this.arms);
-    this.teamParts.push(armR, armL);
-
-    // Oyuncular gölge haritasına girmez: gölge haritası statik (sadece harita), altlarında yuvarlak gölge var
-
-    const shadow = new THREE.Mesh(G.shadow, shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.03;
-    this.root.add(shadow);
-    this.shadow = shadow;
-
-    // Donunca karakterin etrafında buz kalıbı
-    this.ice = new THREE.Mesh(G.ice, iceMat);
-    this.ice.add(new THREE.LineSegments(iceEdges, iceEdgeMat));
-    this.ice.position.y = 0.93;
-    this.ice.visible = false;
-    this.root.add(this.ice);
-
-    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
-    this.tag.scale.set(1.3, 0.33, 1);
-    this.tag.position.y = 2.1;
+    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false }));
+    this.tag.scale.set(1.36, 0.34, 1);
+    this.tag.position.y = 2.16;
     this.tag.renderOrder = 15;
+    this.tag.raycast = () => {};
     this.root.add(this.tag);
+  }
+
+  /** Sunucudaki isabet kutusuyla aynı: kafa küresi + dönmeyen gövde kutusu */
+  raycast(rc, out) {
+    const p = this.root.position;
+    const cr = (this.flags & FLAG.CROUCH) !== 0;
+    _ball.center.set(p.x, p.y + (cr ? HITBOX.CROUCH_HEAD_Y : HITBOX.HEAD_Y), p.z);
+    _ball.radius = HITBOX.HEAD_R;
+    const h = HITBOX.BODY_HALF;
+    _box.min.set(p.x - h, p.y, p.z - h);
+    _box.max.set(p.x + h, p.y + (cr ? HITBOX.CROUCH_BODY_TOP : HITBOX.BODY_TOP), p.z + h);
+    let best = null;
+    for (const s of [rc.ray.intersectSphere(_ball, _hit) && _hit.clone(), rc.ray.intersectBox(_box, _hit) && _hit.clone()]) {
+      if (!s) continue;
+      const distance = rc.ray.origin.distanceTo(s);
+      if (distance < rc.near || distance > rc.far) continue;
+      if (!best || distance < best.distance) best = { distance, point: s, object: this.body };
+    }
+    if (best) out.push(best);
+    return false; // alt parçalara inme
   }
 
   setInfo(info) {
     this.name = info.name;
-    if (this.char !== info.char) {
-      this.char = info.char;
-      const c = CHARACTERS[info.char] ?? CHARACTERS.max;
-      this.crest.material = toon(c.color);
-      this.shades.material = toon(c.id === 'bones' ? '#141414' : c.accent === '#ffffff' ? '#ff70a6' : '#141414');
-      this.headMesh.material = toon(c.id === 'bones' ? '#f1faee' : '#f1c27d');
-    }
-    if (this.team !== info.team || this.tagName !== info.name) {
-      this.team = info.team;
+    const look = info.look !== undefined ? info.look : this.look;
+    const same = this.char === info.char && this.team === info.team && JSON.stringify(cleanLook(look)) === this.lookKey;
+    const tag = this.team !== info.team || this.tagName !== info.name;
+    this.char = info.char;
+    this.team = info.team;
+    if (!same) this.applyLook(look);
+    if (tag) {
       this.tagName = info.name;
-      const t = TEAM_INFO[info.team];
-      for (const p of this.teamParts) p.material = toon(t.color);
-      for (const p of this.darkParts) p.material = toon(t.dark);
+      const t = TEAM_INFO[info.team] ?? TEAM_INFO.ffa;
+      const light = `#${new THREE.Color(t.color).lerp(_white, 0.55).getHexString()}`;
       this.tag.material.map?.dispose();
-      this.tag.material.map = nameTexture(info.name, t.color);
+      this.tag.material.map = nameTexture(info.name, t.color, light);
       this.tag.material.needsUpdate = true;
     }
   }
 
+  /** Kişisel görünüm: { g, c, h, s } (bkz. shared/looks.js). Oyun sırasında da değişebilir */
+  setLook(look) {
+    if (JSON.stringify(cleanLook(look)) !== this.lookKey) this.applyLook(look);
+  }
+
+  applyLook(look) {
+    this.look = cleanLook(look);
+    this.lookKey = JSON.stringify(this.look);
+    this.char3d.setLook(CHARACTERS[this.char] ? this.char : 'max', this.team, this.look);
+    // Yarı hızda güncelleme için kamera yeri: çizilirken not edilir
+    this.char3d.mesh.onBeforeRender = (_r, scene, cam) => {
+      if (scene !== this.scene) return;
+      view.setFromMatrixPosition(cam.matrixWorld);
+      zoom = Math.max(1, cam.projectionMatrix.elements[5] / 1.35);
+    };
+    this.fresh = true;
+  }
+
   setFriendly(friendly) {
-    this.tag.visible = friendly;
+    this.friendly = friendly;
+    this.tag.visible = friendly && this.alive !== false; // ölünün etiketi havada asılı kalmasın
   }
 
   get visible() {
@@ -262,13 +143,9 @@ export class RemotePlayer {
   }
 
   setWeapon(w) {
-    if (!w || w === this.weapon || !this.guns[w]) return;
-    this.guns[this.weapon].visible = false;
+    if (!w || w === this.weapon || !WEAPONS[w]) return;
     this.weapon = w;
-    const g = this.guns[w];
-    g.visible = true;
-    this.gunTip = g.tip;
-    if (NADE_COLOR[w]) this.nadeMesh.material = toon(NADE_COLOR[w]);
+    this.char3d.setWeapon(w);
   }
 
   push(t, x, y, z, yaw, pitch, alive, flags) {
@@ -286,10 +163,58 @@ export class RemotePlayer {
     if (this.buffer.length > 40) this.buffer.shift();
   }
 
-  die() {
+  // ---------------- Olaylar (Game çağırır) ----------------
+
+  /** Ateş etti: geri tepme, çatık kaş, silahı nişana kaldırma */
+  onShoot() {
+    this.char3d.anim.onShoot();
+  }
+
+  /** Vuruldu. dirWorld: merminin gidiş yönü (x, z yeter; isteğe bağlı) */
+  onHurt(dirWorld) {
+    if (this.alive === false) return;
+    this.char3d.anim.onHurt(this.localDir(dirWorld));
+    this.char3d.flash();
+  }
+
+  onReload(ms = 2000) {
+    this.char3d.anim.onReload(ms);
+  }
+
+  onMelee(heavy = false) {
+    this.char3d.anim.onMelee(heavy);
+  }
+
+  onThrow() {
+    this.char3d.anim.onThrow();
+  }
+
+  /** 'wave' | 'dance' (hareket edince / ateş edince kesilir) */
+  emote(id) {
+    if (this.alive !== false) this.char3d.anim.startEmote(id);
+  }
+
+  /** Dünya yönünü karakter uzayına çevir (yatay, birim). Yön yoksa: sırtüstü */
+  localDir(d) {
+    const out = new THREE.Vector3(0, 0, 1);
+    if (!d) return out;
+    const x = Array.isArray(d) ? d[0] : d.x;
+    const z = Array.isArray(d) ? d[2] : d.z;
+    const l = Math.hypot(x, z);
+    if (!(l > 1e-4)) return out;
+    const c = Math.cos(this.root.rotation.y);
+    const s = Math.sin(this.root.rotation.y);
+    return out.set((x * c - z * s) / l, 0, (x * s + z * c) / l);
+  }
+
+  /** dir: vuruşun itme yönü (dünya, isteğe bağlı; verilmezse sırtüstü düşer) */
+  die(dir) {
+    if (this.alive === false) return;
     this.alive = false;
     this.deadT = 0;
     this.lastEvent = performance.now();
+    this.char3d.die(this.localDir(dir));
+    this.tag.visible = false;
   }
 
   respawn(p, yaw) {
@@ -297,22 +222,28 @@ export class RemotePlayer {
     this.lastEvent = performance.now();
     this.buffer.length = 0;
     this.root.position.set(p[0], p[1], p[2]);
-    this.prev.copy(this.root.position);
+    this.prev = null;
     this.root.rotation.y = yaw;
-    this.body.rotation.set(0, 0, 0);
+    this.char3d.revive();
+    // İlk snapshot gelene kadar yerde yatan poz görünmesin
+    Object.assign(this.state, { vf: 0, vr: 0, vy: 0, dyaw: 0, pitch: 0, air: false, run: false, crouch: 0 });
+    this.char3d.update(1 / 60, this.state);
+    this.fresh = true;
     this.root.visible = true;
+    this.tag.visible = this.friendly;
   }
 
   /** carry(konum, an): o anda trendeki oyuncunun ekranda ne kadar kaydırılacağı */
   update(renderT, dt, carry) {
     if (this.alive === false) {
       this.deadT += dt;
-      this.ice.visible = false;
-      const k = Math.min(1, this.deadT / 0.35);
-      this.body.rotation.x = k * 1.45;
+      if (this.ice) this.ice.visible = false;
       this.shadow.visible = false;
-      this.body.visible = true;
-      if (this.deadT > 2.5) this.root.visible = false;
+      if (this.root.visible) {
+        this.char3d.tint(dt, 0, 0, 0, 0);
+        this.char3d.update(dt, this.state);
+        if (this.deadT > DEAD_TIME) this.root.visible = false;
+      }
       return;
     }
     this.shadow.visible = true;
@@ -336,60 +267,99 @@ export class RemotePlayer {
     }
     while (buf.length > 2 && buf[1].t < renderT - 250) buf.shift();
 
-    this.root.position.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+    const pos = this.root.position;
+    pos.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+    const bare = _d.copy(pos); // taşıma payı olmadan: yürüme hızı bundan ölçülür
     // Tren güncel yerinde çizilir, oyuncular ise biraz geriden: trendekini trenle aynı hizaya getir
     // carry sayı (trende X kayması) ya da [dx, dy, dz] (asansör, uçan araba, bant) döner
-    const c = carry ? carry(this.root.position, renderT) : 0;
-    const rv = typeof c === 'number' ? [c, 0, 0] : c;
-    this.root.position.x += rv[0];
-    this.root.position.y += rv[1];
-    this.root.position.z += rv[2];
-    this.root.rotation.y = lerpAngle(a.yaw, b.yaw, k);
+    const c = carry ? carry(pos, renderT) : 0;
+    if (typeof c === 'number') pos.x += c;
+    else {
+      pos.x += c[0];
+      pos.y += c[1];
+      pos.z += c[2];
+    }
+    this.carried = pos.distanceToSquared(bare) > 1e-6; // trende, asansörde, bantta
+    const yaw = lerpAngle(a.yaw, b.yaw, k);
+    this.root.rotation.y = yaw;
     this.pitch = a.pitch + (b.pitch - a.pitch) * k;
-
-    // Animasyon
-    // Yürüme animasyonu trenin hareketini saymaz
-    const moved = Math.hypot(this.root.position.x - rv[0] - this.prev.x, this.root.position.z - rv[2] - this.prev.z);
-    this.prev.copy(this.root.position);
-    this.prev.x -= rv[0];
-    this.prev.z -= rv[2];
-    const speedNow = dt > 0 ? moved / dt : 0;
-    this.speed += (speedNow - this.speed) * Math.min(1, dt * 10);
-    const airborne = (b.flags & 4) !== 0;
-    this.walkPhase += dt * this.speed * 2.4;
-    const amp = airborne ? 0 : Math.min(1, this.speed / 4) * 0.7;
-    this.legs[0].rotation.x = airborne ? -0.5 : Math.sin(this.walkPhase) * amp;
-    this.legs[1].rotation.x = airborne ? 0.3 : -Math.sin(this.walkPhase) * amp;
-    this.arms.rotation.x = this.pitch * 0.9;
-    this.head.rotation.x = this.pitch * 0.5;
-    this.body.rotation.x = 0;
-
-    // Çömelme: gövde aşağı iner, bacaklar kısalır
-    const crouching = (b.flags & FLAG.CROUCH) !== 0;
-    this.crouch += ((crouching ? 1 : 0) - this.crouch) * Math.min(1, dt * 12);
-    this.body.position.y = -0.46 * this.crouch;
-    const legScale = 1 - 0.59 * this.crouch;
-    for (const leg of this.legs) leg.scale.y = legScale;
-    this.tag.position.y = 2.1 - 0.46 * this.crouch;
-
     this.flags = b.flags; // yanma / zehir gibi durum efektleri için (Game okur)
-    this.ice.visible = (b.flags & FLAG.FROZEN) !== 0;
-    this.ice.scale.y = 1 - 0.24 * this.crouch;
-    this.ice.position.y = 0.93 * this.ice.scale.y;
-    if (this.ice.visible) for (const leg of this.legs) leg.rotation.x = 0;
+    const f = b.flags;
 
-    // Doğuş koruması: karakter yanıp söner (vurulamaz)
-    const prot = (b.flags & FLAG.PROTECTED) !== 0;
-    this.body.visible = !prot || Math.floor(performance.now() / 110) % 2 === 0;
+    // Hız: yürüme animasyonu trenin hareketini saymaz
+    if (!this.prev) this.prev = { p: bare.clone(), yaw };
+    const inv = dt > 0 ? 1 / dt : 0;
+    let vx = (bare.x - this.prev.p.x) * inv;
+    let vy = (bare.y - this.prev.p.y) * inv;
+    let vz = (bare.z - this.prev.p.z) * inv;
+    if (vx * vx + vz * vz > 900) vx = vy = vz = 0; // ışınlanma
+    let dyaw = yaw - this.prev.yaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    this.prev.p.copy(bare);
+    this.prev.yaw = yaw;
+    this.speed += (Math.hypot(vx, vz) - this.speed) * Math.min(1, dt * 10);
+    this.crouch += ((f & FLAG.CROUCH ? 1 : 0) - this.crouch) * Math.min(1, dt * 12);
+
+    // Poz: uzakta yarı hızda (konum her karede akar, sadece eklemler seyrek hesaplanır)
+    const far = pos.distanceTo(view) / zoom;
+    this.char3d.setFar(far > (this.char3d.far ? LOD - 2 : LOD));
+    this.acc += dt;
+    this.accYaw = (this.accYaw ?? 0) + dyaw;
+    const every = far > VERY_FAR ? 3 : far > FAR ? 2 : 1;
+    if (this.fresh || ++this.skip >= every) {
+      const s = this.state;
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      s.vf = -vx * sin - vz * cos;
+      s.vr = vx * cos - vz * sin;
+      s.vy = vy;
+      s.dyaw = this.accYaw;
+      s.pitch = this.pitch;
+      s.air = (f & FLAG.AIR) !== 0;
+      s.run = (f & FLAG.RUNNING) !== 0;
+      s.crouch = this.crouch;
+      // Donunca poz da donar
+      if (!(f & FLAG.FROZEN) || this.fresh) this.char3d.update(Math.min(this.acc, 0.1), s);
+      this.char3d.tint(this.acc, f & FLAG.FROZEN, f & FLAG.BURNING, f & FLAG.POISONED, f & FLAG.PROTECTED);
+      this.acc = 0;
+      this.accYaw = 0;
+      this.skip = 0;
+      this.fresh = false;
+    }
+
+    this.tag.position.y = 2.16 - 0.44 * this.crouch;
+    // Etiket uzakta okunur kalsın: hafifçe büyür
+    const ts = 1 + Math.min(1.5, Math.max(0, far - 9) * 0.035);
+    this.tag.scale.set(1.36 * ts, 0.34 * ts, 1);
+    const air = f & FLAG.AIR;
+    this.shadow.scale.setScalar(air ? 0.75 : 1);
+
+    const frozen = (f & FLAG.FROZEN) !== 0;
+    if (frozen && !this.ice) {
+      this.ice = iceBlock();
+      this.root.add(this.ice);
+    }
+    if (this.ice) {
+      if (frozen && !this.ice.visible) this.iceT = 0;
+      this.ice.visible = frozen;
+      if (frozen) {
+        // Buz zıplayarak büyür
+        this.iceT += dt;
+        const g = this.iceT < 0.3 ? 1 - Math.exp(-this.iceT * 16) * Math.cos(this.iceT * 26) : 1;
+        this.ice.scale.set(0.8 * g + 0.2, (1 - 0.3 * this.crouch) * g, 0.8 * g + 0.2);
+      }
+    }
   }
 
+  /** Namlunun ucu (dünya) */
   muzzleWorld(target) {
-    return this.gunTip.getWorldPosition(target);
+    return this.char3d.tip.getWorldPosition(target);
   }
 
   dispose() {
     this.scene.remove(this.root);
     this.tag.material.map?.dispose();
     this.tag.material.dispose();
+    this.char3d.dispose();
   }
 }

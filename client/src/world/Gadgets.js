@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   moverPos, armState, laserOn, laserLeft, mechState, mechFeet, MECH_SHAPE,
 } from '@comic-strike/shared/gadgets.js';
-import { part, toon, addOutline } from '../fx/Toon.js';
+import { part, toon, addOutline, bake } from '../fx/Toon.js';
+import { redrawn } from './Shapes.js';
+import { buildMech, botFactory, buildCar, buildDrone, buildPress, buildTurret, buildVending, buildTerminal, terminalTexture } from './Robots.js';
 import { t } from '../i18n.js';
 
 // Harita düzeneklerinin görünümü ve (hareketli olanların) çarpışma kutuları.
@@ -13,6 +15,10 @@ const NEON = new Set(['#e3609e', '#3fc4ac', '#f2c14e', '#8f7ae0', '#e2574c', '#b
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Birleşik modellerde parçaya renginden doku seç: koyu ve gri parçalar metal panel, sarılar boyalı metal */
+const metalTex = (hex) => (/^#(8a8f96|9a958c|9aa0a8|7f7a73)/.test(hex) ? 'panel' : 'metal');
 
 const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, ...o });
 
@@ -74,7 +80,7 @@ export function createGadgets(map, physics) {
     const geos = [];
     const col = new THREE.Color();
     for (const b of map.boxes) {
-      if (b.solid || !NEON.has(b.color)) continue;
+      if (b.solid || !NEON.has(b.color) || redrawn(b)) continue;
       const w = b.max[0] - b.min[0];
       const h = b.max[1] - b.min[1];
       const d = b.max[2] - b.min[2];
@@ -101,27 +107,30 @@ export function createGadgets(map, physics) {
   for (const m of g.movers ?? []) {
     const root = new THREE.Group();
     const cols = [];
+    const own = m.kind === 'car' || m.kind === 'drone'; // elle çizilen modeli var, kutular sadece çarpışma
     for (const p of m.parts) {
       const w = p.max[0] - p.min[0];
       const h = p.max[1] - p.min[1];
       const d = p.max[2] - p.min[2];
       const geo = new THREE.BoxGeometry(w, h, d);
-      const mesh = p.deco && NEON.has(p.color) ? new THREE.Mesh(geo, basic(p.color)) : part(geo, p.color, 0.02);
+      const mesh = own ? new THREE.Object3D() : p.deco && NEON.has(p.color) ? new THREE.Mesh(geo, basic(p.color)) : part(geo, p.color, 0.02);
       mesh.position.set((p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, (p.min[2] + p.max[2]) / 2);
-      root.add(mesh);
+      if (!own) root.add(mesh);
       if (!p.deco) cols.push({ c: physics.addBox(0, -100, 0, w / 2, h / 2, d / 2), o: mesh.position.clone() });
     }
     // Drone pervaneleri döner
     let rotor = null;
-    if (m.kind === 'drone') {
+    if (m.kind === 'car') root.add(buildCar(m.parts[0].color, '#ff9ccb'));
+    else if (m.kind === 'drone') {
+      const d = buildDrone('#5fe0cf');
       rotor = new THREE.Group();
-      for (const [x, z] of [[-1.8, 0], [1.8, 0], [0, -1.8], [0, 1.8]]) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.18), toon('#2f2a42'));
-        blade.position.set(x, 2.6, z);
-        rotor.add(blade);
+      for (const [x, z] of d.rotors) {
+        const b = d.blade.clone();
+        b.position.set(x, 2.7, z);
+        rotor.add(b);
       }
-      root.add(rotor);
-    }
+      root.add(d.mesh, rotor);
+    } else bake(root, { width: 0.018, tex: metalTex });
     group.add(root);
     dyn.push({
       update(t, st, dt) {
@@ -134,19 +143,18 @@ export function createGadgets(map, physics) {
   }
 
   // ---------------- Robot kollar ----------------
+  let press = null;
   for (const a of g.arms ?? []) {
-    const piston = part(new THREE.BoxGeometry(0.35, 1, 0.35), '#5f5b58', 0.02);
-    const head = part(new THREE.BoxGeometry(1.5, 0.6, 1.5), '#e0a52a', 0.025);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 1.52), toon('#2a2420'));
-    stripe.position.y = -0.12;
-    head.add(stripe);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), basic('#e2574c'));
-    lamp.position.y = 0.4;
+    press ??= buildPress();
+    const [piston, head, sleeve] = [press.piston.clone(), press.head.clone(), press.sleeve.clone()];
+    sleeve.position.set(a.x, 5.0, a.z);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), basic('#e2574c'));
+    lamp.position.set(0.42, 0.28, 0);
     head.add(lamp);
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.0, 20), basic('#000000', { transparent: true, opacity: 0, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(a.x, a.floor + 0.02, a.z);
-    group.add(piston, head, shadow);
+    group.add(piston, head, sleeve, shadow);
     let wasSlam = false;
     dyn.push({
       update(t, st) {
@@ -166,6 +174,8 @@ export function createGadgets(map, physics) {
   }
 
   // ---------------- Lazer kapılar ----------------
+  const posts = new THREE.Group();
+  group.add(posts);
   for (const l of g.lasers ?? []) {
     const w = l.max[0] - l.min[0];
     const h = l.max[1] - l.min[1];
@@ -173,15 +183,13 @@ export function createGadgets(map, physics) {
     for (const x of [l.min[0] - 0.12, l.max[0] + 0.12]) {
       const post = part(new THREE.BoxGeometry(0.24, h, 0.4), '#2f2a42', 0.02);
       post.position.set(x, l.min[1] + h / 2, cz);
-      group.add(post);
+      posts.add(post);
     }
-    const beams = new THREE.Group();
     const mat = basic('#ff3b2f', { transparent: true, opacity: 0.9 });
-    for (let i = 0; i < 6; i++) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.05), mat);
-      b.position.set((l.min[0] + l.max[0]) / 2, l.min[1] + 0.2 + i * ((h - 0.4) / 5), cz);
-      beams.add(b);
-    }
+    const beams = new THREE.Mesh(
+      mergeGeometries(Array.from({ length: 6 }, (_, i) => new THREE.BoxGeometry(w, 0.05, 0.05).translate((l.min[0] + l.max[0]) / 2, l.min[1] + 0.2 + i * ((h - 0.4) / 5), cz))),
+      mat,
+    );
     group.add(beams);
     dyn.push({
       update(t, st) {
@@ -192,6 +200,8 @@ export function createGadgets(map, physics) {
       },
     });
   }
+
+  bake(posts, { width: 0.014, tex: metalTex });
 
   // ---------------- Portallar ----------------
   for (const p of g.portals ?? []) {
@@ -238,12 +248,13 @@ export function createGadgets(map, physics) {
     // dikey cam (pencere): iki geniş yüzde.
     const thin = h <= Math.min(w, d) ? 1 : w <= d ? 0 : 2;
     const crackMat = basic('#ffffff', { transparent: true, opacity: 0.6 });
+    const cracks = [];
     for (let i = 0; i < 6; i++) {
       if (thin === 1) {
         const c = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.01, 1.2 + (i % 3) * 0.6), crackMat);
         c.position.set(((i % 3) - 1) * 0.8, h / 2 + 0.006, -d / 2 + (i + 0.7) * (d / 6.5));
         c.rotation.y = (i % 2 ? 0.5 : -0.4);
-        mesh.add(c);
+        cracks.push(c);
       } else {
         const span = thin === 0 ? d : w;
         const off = (thin === 0 ? w : d) / 2 + 0.006;
@@ -255,9 +266,13 @@ export function createGadgets(map, physics) {
         if (thin === 0) c.position.set(off * side, v, u);
         else c.position.set(u, v, off * side);
         c.rotation[thin === 0 ? 'x' : 'z'] = i % 2 ? 0.6 : -0.5;
-        mesh.add(c);
+        cracks.push(c);
       }
     }
+    mesh.add(new THREE.Mesh(mergeGeometries(cracks.map((c) => {
+      c.updateMatrix();
+      return c.geometry.applyMatrix4(c.matrix);
+    })), crackMat));
     group.add(mesh);
     const collider = physics.addBox(mesh.position.x, mesh.position.y, mesh.position.z, w / 2, h / 2, d / 2);
     glass.set(gl.id, { gl, mesh, collider, broken: false });
@@ -311,62 +326,56 @@ export function createGadgets(map, physics) {
   if (g.mech) {
     const S = MECH_SHAPE;
     const root = new THREE.Group();
-    const body = new THREE.Group();
     const [bw, bh, bd] = S.BODY;
-    const torso = part(new THREE.BoxGeometry(bw, bh, bd), '#8a8f96', 0.04);
-    body.add(torso);
-    const chest = part(new THREE.BoxGeometry(bw * 0.6, bh * 0.5, 0.2), '#e0a52a', 0.02);
-    chest.position.set(0, 0.1, bd / 2 + 0.1);
-    body.add(chest);
-    for (const sx of [-1, 1]) {
-      const sh = part(new THREE.BoxGeometry(0.9, 0.9, 1.4), '#5f6670', 0.03);
-      sh.position.set(sx * (bw / 2 + 0.45), 0.5, 0);
-      body.add(sh);
-      const cannon = part(new THREE.BoxGeometry(0.4, 0.4, 2.0), '#2f2a42', 0.02);
-      cannon.position.set(sx * (bw / 2 + 0.45), 0.1, 1.0);
-      body.add(cannon);
-    }
-    const head = part(new THREE.BoxGeometry(...S.HEAD), '#9aa0a8', 0.03);
-    head.position.set(0, bh / 2 + S.HEAD[1] / 2, 0.3);
     const eyeMat = basic('#4a1512');
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(S.HEAD[0] * 0.7, 0.22, 0.05), eyeMat);
-    eye.position.set(0, 0.05, S.HEAD[2] / 2 + 0.03);
-    head.add(eye);
-    body.add(head);
-    body.position.y = S.HIP + bh / 2;
+    const { body, head, lids, key, legs: models } = buildMech(eyeMat);
     root.add(body);
-    const legs = [];
     const hipH = S.HIP + 0.3;
-    for (let i = 0; i < 2; i++) {
-      const leg = part(new THREE.BoxGeometry(S.LEG_W, 1, S.LEG_W), '#6e747c', 0.03);
-      const foot = part(new THREE.BoxGeometry(S.LEG_W + 0.5, 0.35, S.LEG_W + 0.9), '#2f2a42', 0.03);
-      group.add(leg, foot);
-      legs.push({ leg, foot, c: physics.addBox(0, -100, 0, S.LEG_W / 2, hipH / 2, S.LEG_W / 2) });
-    }
+    const legs = models.map((m) => {
+      group.add(m.boot, m.thigh);
+      return { ...m, c: physics.addBox(0, -100, 0, S.LEG_W / 2, hipH / 2, S.LEG_W / 2) };
+    });
+    let awake = 0; // 0: uyuyor (gözler kapalı) .. 1: uyanık (kaşlar çatık)
+    const hip = new THREE.Vector3();
+    const knee = new THREE.Vector3();
     const bodyCol = physics.addBox(0, -100, 0, bw / 2, bh / 2, bd / 2);
     group.add(root);
     let lastStep = -1;
     mechObj = { root, eyeMat };
     dyn.push({
-      update(t, st) {
+      update(t, st, dt) {
         const s = mechState(g.mech, t, st.wake);
         root.position.set(s.x, 0, s.z);
         root.rotation.y = s.yaw;
-        const bob = s.awake ? Math.abs(Math.sin(s.phase * Math.PI)) * 0.15 : -0.35;
+        const bob = s.awake ? Math.abs(Math.sin(s.phase * Math.PI)) * 0.15 : -0.35 + Math.sin(t / 900) * 0.035; // uyurken nefes alır
         body.position.y = S.HIP + bh / 2 + bob;
-        head.rotation.x = s.awake ? 0 : 0.35;
+        awake += ((s.awake ? 1 : 0) - awake) * Math.min(1, dt * 4);
+        const side = s.step % 2 === 0 ? -1 : 1;
+        body.rotation.z = awake * side * Math.sin(s.phase * Math.PI) * 0.035; // paytak yürüyüş
+        head.rotation.x = 0.3 * (1 - awake) + Math.sin(t / 900 + 0.6) * 0.03 * (1 - awake);
+        head.rotation.y = awake * Math.sin(t / 1300) * 0.35; // sağa sola bakınır
+        key.rotation.z = awake ? key.rotation.z + dt * 2.6 * awake : 0;
+        for (const l of lids) {
+          l.lid.rotation.x = 1.42 - awake * 1.05;
+          l.tilt.rotation.z = l.s * awake * 0.42;
+        }
         eyeMat.color.set(s.awake ? (Math.floor(t / 150) % 6 ? '#ff3b2f' : '#ffd1c9') : st.emp > 0 ? '#1a0806' : '#4a1512');
         _q.setFromEuler(_e.set(0, s.yaw, 0));
         bodyCol.setTranslation({ x: s.x, y: S.HIP + bh / 2, z: s.z });
         bodyCol.setRotation(_q);
         mechFeet(s).forEach(([x, z, lift], i) => {
           const L = legs[i];
-          const h = hipH - lift;
-          L.leg.scale.y = h;
-          L.leg.position.set(x, lift + h / 2, z);
-          L.leg.rotation.y = s.yaw;
-          L.foot.position.set(x, lift + 0.175, z);
-          L.foot.rotation.y = s.yaw;
+          L.boot.position.set(x, lift, z);
+          L.boot.rotation.set(lift * 0.22, s.yaw, 0, 'YXZ');
+          // Piston: kalçadan (gövdeye bağlı) dizin içine uzanır
+          const sx = (i === 0 ? -1 : 1) * S.LEG_GAP;
+          hip.set(s.x + Math.cos(s.yaw) * sx, S.HIP + 0.42 + bob, s.z - Math.sin(s.yaw) * sx);
+          knee.set(x, lift + 1.7, z);
+          _v.subVectors(hip, knee);
+          const len = Math.max(0.2, _v.length());
+          L.thigh.quaternion.setFromUnitVectors(UP, _v.divideScalar(len));
+          L.thigh.scale.y = len;
+          L.thigh.position.addVectors(hip, knee).multiplyScalar(0.5);
           L.c.setTranslation({ x, y: lift + hipH / 2, z });
         });
         if (s.awake && s.step !== lastStep && s.phase > 0.9) {
@@ -384,17 +393,20 @@ export function createGadgets(map, physics) {
     base.position.set(c[0], c[1] + 0.33, c[2]);
     const pivot = new THREE.Group();
     pivot.position.set(c[0], c[1], c[2]);
-    const dome = part(new THREE.SphereGeometry(0.45, 14, 10), '#8a8f96', 0.02);
-    pivot.add(dome);
-    const barrel = part(new THREE.BoxGeometry(0.16, 0.16, 0.9), '#2f2a42', 0.015);
-    barrel.position.z = 0.55;
-    pivot.add(barrel);
+    pivot.add(buildTurret());
     const eyeMat = basic('#e2574c');
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), eyeMat);
-    eye.position.set(0, 0.05, 0.38);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), eyeMat);
+    eye.position.set(0, 0.04, 0.36);
     pivot.add(eye);
     group.add(base, pivot);
-    turret = { pivot, eyeMat, dome };
+    turret = { pivot, eyeMat };
+  }
+
+  // ---------------- Otomatlar ----------------
+  for (const v of g.vending ?? []) {
+    const m = buildVending();
+    m.position.set((v.min[0] + v.max[0]) / 2, v.min[1], (v.min[2] + v.max[2]) / 2);
+    group.add(m);
   }
 
   // ---------------- Holografik panolar ----------------
@@ -406,6 +418,7 @@ export function createGadgets(map, physics) {
     if (h.face > 0) m.rotation.y = 0;
     else m.rotation.y = Math.PI;
     m.renderOrder = 6;
+    m.userData.ownMap = true; // yazı dokusu harita kalkınca silinir (MapBuilder disposeMap)
     group.add(m);
     holos.push(m);
   }
@@ -415,16 +428,21 @@ export function createGadgets(map, physics) {
   let termScreen = null;
   if (g.terminal) {
     const c = g.terminal.c;
-    termScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 0.55), basic('#3fc4ac', { transparent: true, opacity: 0.9 }));
-    termScreen.position.set(c[0] + 0.07, 1.55, c[2]);
+    termScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 0.55), basic('#3fc4ac', { map: terminalTexture(), transparent: true, opacity: 0.9 }));
+    termScreen.userData.ownMap = true;
+    termScreen.position.set(c[0] + 0.02, 1.62, c[2]);
     termScreen.rotation.y = Math.PI / 2;
     group.add(termScreen);
+    const desk = buildTerminal();
+    desk.position.set(c[0], 0, c[2]);
+    group.add(desk);
     const label = new THREE.Mesh(
       new THREE.PlaneGeometry(1.4, 0.32),
       basic('#ffffff', { map: holoTexture('HACK [E]', '', true), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     );
-    label.position.set(c[0] + 0.2, 2.25, c[2]);
+    label.position.set(c[0] + 0.2, 2.5, c[2]);
     label.rotation.y = Math.PI / 2;
+    label.userData.ownMap = true;
     group.add(label);
   }
 
@@ -462,16 +480,19 @@ export function createGadgets(map, physics) {
 
   // ---------------- Gece: sokak lambalarının ışık konileri ----------------
   const cones = [];
+  const coneGeos = [];
   const coneMat = basic('#ffe9a8', { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
   for (const [x, z, off] of g.lamps ?? []) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.9, 18, 1, true), coneMat);
-    cone.position.set(x + off, 2.5, z);
-    cone.renderOrder = 4;
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(2.1, 20), coneMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x + off, 0.06, z);
-    group.add(cone, pool);
-    cones.push(cone, pool);
+    coneGeos.push(
+      new THREE.ConeGeometry(2.2, 4.9, 18, 1, true).translate(x + off, 2.5, z),
+      new THREE.CircleGeometry(2.1, 20).rotateX(-Math.PI / 2).translate(x + off, 0.06, z),
+    );
+  }
+  if (coneGeos.length) {
+    const m = new THREE.Mesh(mergeGeometries(coneGeos), coneMat);
+    m.renderOrder = 4;
+    group.add(m);
+    cones.push(m);
   }
 
   // ---------------- Alarm lambaları (üretim hatası) ----------------
@@ -498,40 +519,13 @@ export function createGadgets(map, physics) {
 
   // ---------------- Alarm robotları ----------------
   const robots = new Map();
-  const robotGeo = {
-    body: new THREE.BoxGeometry(0.75, 0.6, 0.55),
-    head: new THREE.BoxGeometry(0.5, 0.34, 0.44),
-    leg: new THREE.BoxGeometry(0.18, 0.5, 0.18),
-    gun: new THREE.BoxGeometry(0.12, 0.12, 0.5),
-    eye: new THREE.BoxGeometry(0.34, 0.08, 0.02),
-  };
+  const bots = botFactory();
   const robotEye = basic('#ff3b2f');
   const robotEyeOff = basic('#3a1210');
   const makeRobot = () => {
-    const root = new THREE.Group();
-    const body = part(robotGeo.body, '#9a958c', 0.02);
-    body.position.y = 0.85;
-    const head = part(robotGeo.head, '#7f7a73', 0.02);
-    head.position.set(0, 0.48, 0.02);
-    const eye = new THREE.Mesh(robotGeo.eye, robotEye);
-    eye.position.set(0, 0.03, 0.23);
-    head.add(eye);
-    body.add(head);
-    const gun = part(robotGeo.gun, '#2f2a42', 0.015);
-    gun.position.set(0.46, 0, 0.2);
-    body.add(gun);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.1, 0.57), toon('#e0a52a'));
-    stripe.position.y = -0.12;
-    body.add(stripe);
-    const legs = [-0.2, 0.2].map((x) => {
-      const l = part(robotGeo.leg, '#5f5b58', 0.015);
-      l.position.set(x, 0.3, 0);
-      root.add(l);
-      return l;
-    });
-    root.add(body);
-    group.add(root);
-    return { root, body, legs, eye, target: new THREE.Vector3(), yaw: 0, walk: 0 };
+    const r = bots.create(robotEye);
+    group.add(r.root);
+    return { ...r, target: new THREE.Vector3(), yaw: 0, walk: 0 };
   };
 
   // ---------------- Durum ----------------

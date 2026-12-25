@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: comic-strike-web
+    name: comicstrikev2
     runtime: node
     plan: free
     region: frankfurt

@@ -1,25 +1,73 @@
 /**
  * Ses efektleri — hiç ses dosyası yok, hepsi WebAudio ile anlık üretilir.
  * Tarayıcılar sesi ilk kullanıcı tıklamasından sonra açar; ensure() bunu halleder.
+ *
+ * Zincir: ses → out → master (ses düzeyi) → sıkıştırıcı → hoparlör. Silah sesleri ayrıca kısa bir
+ * yankıya (verb) gider. at(nokta) aynı sesleri o yönden gelen (sağ/sol) hoparlöre bağlar.
  */
+
+/** Silah ses profilleri. crack: patlayış tizi, body: gövde, thump: göğüs vuran bas, tail: yankı, mech: mekanizma tıkırtısı */
+const GUNS = {
+  rifle: { crack: 0.55, crackF: 3000, body: 1.0, bodyF: 1150, bodyD: 0.12, thump: 0.85, from: 165, to: 44, thumpD: 0.12, tail: 0.4, mech: 0.16 },
+  carbine: { crack: 0.6, crackF: 3700, body: 0.8, bodyF: 1650, bodyD: 0.09, thump: 0.6, from: 190, to: 58, thumpD: 0.09, tail: 0.32, mech: 0.18 },
+  smg: { crack: 0.45, crackF: 4000, body: 0.7, bodyF: 1900, bodyD: 0.065, thump: 0.42, from: 210, to: 75, thumpD: 0.06, tail: 0.2, mech: 0.24 },
+  lmg: { crack: 0.5, crackF: 2500, body: 1.05, bodyF: 900, bodyD: 0.14, thump: 1.0, from: 140, to: 38, thumpD: 0.15, tail: 0.45, mech: 0.28 },
+  popper: { crack: 0.5, crackF: 4300, body: 0.6, bodyF: 2100, bodyD: 0.07, thump: 0.42, from: 230, to: 80, thumpD: 0.07, tail: 0.2, mech: 0.22 },
+  cannon: { crack: 0.65, crackF: 2700, body: 1.1, bodyF: 1000, bodyD: 0.18, thump: 1.05, from: 155, to: 36, thumpD: 0.2, tail: 0.55, mech: 0.2 },
+  revolver: { crack: 0.7, crackF: 3000, body: 1.0, bodyF: 1200, bodyD: 0.17, thump: 0.95, from: 175, to: 42, thumpD: 0.17, tail: 0.6, mech: 0.12, ring: 1850 },
+  shotgun: { crack: 0.6, crackF: 2100, body: 1.35, bodyF: 720, bodyD: 0.26, thump: 1.15, from: 125, to: 32, thumpD: 0.24, tail: 0.7, mech: 0 },
+  awp: { crack: 0.85, crackF: 2400, body: 1.3, bodyF: 820, bodyD: 0.34, thump: 1.15, from: 120, to: 26, thumpD: 0.36, tail: 1, mech: 0 },
+};
+
+/** Adım sesi: yüzeyin cinsine göre süzgeç */
+const STEPS = {
+  stone: [900, 0.9, 0.05], wood: [420, 1.6, 0.08], metal: [1500, 4, 0.09], grass: [2600, 0.5, 0.09], sand: [1900, 0.4, 0.1], snow: [3200, 0.6, 0.11], water: [1200, 0.7, 0.16], carpet: [320, 0.6, 0.06],
+};
+
 export class Sfx {
   constructor() {
     this.ctx = null;
     this.volume = 0.6;
+    this.ears = null; // kamera: main.js / Game bağlar
   }
 
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
-      this.ctx = new AC();
-      this.master = this.ctx.createGain();
+      const c = (this.ctx = new AC());
+      this.master = c.createGain();
       this.master.gain.value = this.volume;
-      this.master.connect(this.ctx.destination);
-      const len = this.ctx.sampleRate;
-      this.noise = this.ctx.createBuffer(1, len, len);
+      const comp = c.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 12;
+      comp.ratio.value = 5;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.14;
+      this.master.connect(comp).connect(c.destination);
+      this.out = this.master;
+      const len = c.sampleRate;
+      this.noise = c.createBuffer(1, len, len);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      // Kısa, koyulaşan açık alan yankısı (silah kuyruğu)
+      const n = Math.floor(len * 0.9);
+      const ir = c.createBuffer(2, n, len);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < n; i++) {
+          const k = i / n;
+          lp += ((Math.random() * 2 - 1) - lp) * (0.5 - 0.42 * k);
+          d[i] = lp * (1 - k) ** 3 * (i < len * 0.03 ? 0.3 : 1);
+        }
+        for (const [at, g] of [[0.045, 0.5], [0.083, 0.35], [0.142, 0.25]]) d[Math.floor(len * (at + ch * 0.011))] += g;
+      }
+      this.verb = c.createConvolver();
+      this.verb.buffer = ir;
+      const wet = c.createGain();
+      wet.gain.value = 0.55;
+      this.verb.connect(wet).connect(this.master);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return true;
@@ -34,24 +82,56 @@ export class Sfx {
     return this.ctx && this.ctx.state === 'running';
   }
 
+  /** Aynı sesler, ama p noktasının yönünden (sağ / sol; arkadan gelen biraz boğuk): sfx.at(p).explosion(1) */
+  at(p) {
+    if (!this.ready || !p || !this.ears) return this;
+    const m = this.ears.matrixWorld.elements;
+    const x = (p.x ?? p[0]) - m[12];
+    const y = (p.y ?? p[1]) - m[13];
+    const z = (p.z ?? p[2]) - m[14];
+    const len = Math.hypot(x, y, z);
+    if (len < 0.8) return this;
+    const side = (x * m[0] + y * m[1] + z * m[2]) / len;
+    const back = (x * m[8] + y * m[9] + z * m[10]) / len; // kameranın +Z'si arkasıdır
+    const pan = this.ctx.createStereoPanner();
+    pan.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85));
+    const s = Object.create(this);
+    if (back > 0.25) {
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 9000 - back * 5500;
+      lp.connect(pan);
+      s.out = lp;
+    } else s.out = pan;
+    pan.connect(this.master);
+    return s;
+  }
+
   env(gainNode, t, peak, decay) {
     gainNode.gain.setValueAtTime(peak, t);
     gainNode.gain.exponentialRampToValueAtTime(0.001, t + decay);
   }
 
-  noiseBurst({ gain = 1, decay = 0.12, freq = 1200, q = 0.8, type = 'bandpass', delay = 0 }) {
+  noiseBurst({ gain = 1, decay = 0.12, freq = 1200, to = 0, q = 0.8, type = 'bandpass', delay = 0, verb = 0 }) {
     const c = this.ctx;
     const t = c.currentTime + delay;
     const src = c.createBufferSource();
     src.buffer = this.noise;
+    src.loop = true;
     src.playbackRate.value = 0.8 + Math.random() * 0.4;
     const f = c.createBiquadFilter();
     f.type = type;
-    f.frequency.value = freq;
+    f.frequency.setValueAtTime(freq, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + decay);
     f.Q.value = q;
     const g = c.createGain();
     this.env(g, t, gain, decay);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.out);
+    if (verb > 0) {
+      const w = c.createGain();
+      w.gain.value = verb;
+      g.connect(w).connect(this.verb);
+    }
     src.start(t, Math.random() * 0.5);
     src.stop(t + decay + 0.05);
   }
@@ -65,41 +145,100 @@ export class Sfx {
     o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + decay);
     const g = c.createGain();
     this.env(g, t, gain, decay);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.out);
     o.start(t);
     o.stop(t + decay + 0.05);
   }
 
-  shot(volume = 1, far = false) {
+  /** Metalik tık (mekanizma, şarjör) */
+  click(gain = 0.3, freq = 2600, delay = 0) {
+    this.noiseBurst({ gain, decay: 0.035, freq, q: 3, delay });
+    this.tone({ type: 'triangle', from: freq * 0.55, to: freq * 0.4, gain: gain * 0.3, decay: 0.03, delay });
+  }
+
+  /**
+   * Silah sesi: patlayış + gövde + bas + mekanizma + yankı kuyruğu.
+   * far: uzaktan atış (tiz kısım kaybolur, kuyruk uzar)
+   */
+  gun(id, volume = 1, far = false) {
     if (!this.ready || volume <= 0.01) return;
-    this.noiseBurst({ gain: 0.9 * volume, decay: far ? 0.22 : 0.13, freq: far ? 700 : 1400, q: 0.7 });
-    this.tone({ type: 'sine', from: 150, to: 45, gain: 0.7 * volume, decay: 0.12 });
+    const p = GUNS[id] ?? GUNS.rifle;
+    const v = volume * (0.94 + Math.random() * 0.12);
+    const k = 0.95 + Math.random() * 0.1; // her atış bir tık farklı
+    if (!far) this.noiseBurst({ gain: p.crack * v, decay: 0.028, freq: p.crackF * k, type: 'highpass', q: 0.4 });
+    this.noiseBurst({ gain: p.body * v, decay: far ? p.bodyD * 1.7 : p.bodyD, freq: (far ? p.bodyF * 0.5 : p.bodyF) * k, to: p.bodyF * 0.35, q: 0.55, verb: p.tail * (far ? 1.5 : 1) });
+    this.tone({ type: 'sine', from: p.from * k, to: p.to, gain: p.thump * v, decay: p.thumpD });
+    if (p.ring && !far) this.tone({ type: 'triangle', from: p.ring, to: p.ring * 0.9, gain: 0.05 * v, decay: 0.25 });
+    if (p.mech && !far) this.click(p.mech * v, 3400 * k, 0.035);
+  }
+
+  shot(volume = 1, far = false) {
+    this.gun('rifle', volume, far);
   }
 
   awp(volume = 1, far = false) {
-    if (!this.ready || volume <= 0.01) return;
-    this.noiseBurst({ gain: 1.1 * volume, decay: far ? 0.5 : 0.32, freq: far ? 500 : 900, q: 0.5 });
-    this.tone({ type: 'sine', from: 110, to: 30, gain: 0.95 * volume, decay: 0.35 });
-    // sürgü sesi
-    this.noiseBurst({ gain: 0.25 * volume, decay: 0.05, freq: 2600, type: 'highpass', delay: 0.55 });
-    this.noiseBurst({ gain: 0.3 * volume, decay: 0.06, freq: 2000, type: 'highpass', delay: 0.85 });
+    this.gun('awp', volume, far);
   }
 
-  /** Pompalı: kalın patlama + pompa sesi */
   shotgun(volume = 1, far = false) {
-    if (!this.ready || volume <= 0.01) return;
-    this.noiseBurst({ gain: 1.2 * volume, decay: far ? 0.4 : 0.26, freq: far ? 450 : 800, q: 0.4 });
-    this.tone({ type: 'sine', from: 120, to: 35, gain: 1.0 * volume, decay: 0.2 });
-    this.noiseBurst({ gain: 0.3 * volume, decay: 0.07, freq: 1800, type: 'highpass', delay: 0.35 });
-    this.noiseBurst({ gain: 0.35 * volume, decay: 0.08, freq: 1400, type: 'highpass', delay: 0.52 });
+    this.gun('shotgun', volume, far);
   }
 
-  /** Kovboy tabancası / ağır tabanca: tok ve çınlayan */
   revolver(volume = 1, far = false) {
+    this.gun('revolver', volume, far);
+  }
+
+  /** Yere düşen kovan şıngırtısı */
+  shell(volume = 1) {
     if (!this.ready || volume <= 0.01) return;
-    this.noiseBurst({ gain: 1.0 * volume, decay: far ? 0.3 : 0.18, freq: far ? 650 : 1100, q: 0.6 });
-    this.tone({ type: 'sine', from: 170, to: 50, gain: 0.8 * volume, decay: 0.16 });
-    this.tone({ type: 'triangle', from: 1900, to: 1700, gain: 0.05 * volume, decay: 0.25 });
+    const f = 3300 + Math.random() * 1500;
+    this.tone({ type: 'triangle', from: f, to: f * 0.96, gain: 0.05 * volume, decay: 0.07 });
+    this.tone({ type: 'triangle', from: f * 1.2, to: f * 1.15, gain: 0.03 * volume, decay: 0.05, delay: 0.09 });
+  }
+
+  /** Adım. kind: STEPS yüzeyi, run: koşu daha gür */
+  step(kind = 'stone', volume = 1, run = false) {
+    if (!this.ready || volume <= 0.01) return;
+    const [freq, q, decay] = STEPS[kind] ?? STEPS.stone;
+    const v = volume * (run ? 1 : 0.65);
+    this.noiseBurst({ gain: 0.34 * v, decay, freq: freq * (0.88 + Math.random() * 0.24), q });
+    this.tone({ type: 'sine', from: 95 + Math.random() * 20, to: 48, gain: 0.26 * v, decay: 0.06 });
+  }
+
+  /** Yere iniş (hard 0..1) */
+  land(kind = 'stone', hard = 0.5, volume = 1) {
+    if (!this.ready || volume <= 0.01) return;
+    this.step(kind, volume * (0.8 + hard), true);
+    this.tone({ type: 'sine', from: 110, to: 36, gain: 0.5 * hard * volume, decay: 0.14 });
+  }
+
+  /** Kayma */
+  slide(volume = 1) {
+    if (!this.ready || volume <= 0.01) return;
+    this.noiseBurst({ gain: 0.34 * volume, decay: 0.55, freq: 1500, to: 480, q: 0.6 });
+  }
+
+  /** Mermi yüzeye çarptı */
+  impact(kind = 'stone', volume = 1) {
+    if (!this.ready || volume <= 0.02) return;
+    if (kind === 'metal') {
+      const f = 1500 + Math.random() * 1400;
+      this.tone({ type: 'triangle', from: f, to: f * 0.8, gain: 0.12 * volume, decay: 0.12 });
+      this.noiseBurst({ gain: 0.2 * volume, decay: 0.03, freq: 4200, q: 1 });
+    } else if (kind === 'glass') this.noiseBurst({ gain: 0.2 * volume, decay: 0.09, freq: 6200, type: 'highpass' });
+    else this.noiseBurst({ gain: 0.24 * volume, decay: 0.05, freq: kind === 'wood' ? 620 : kind === 'soft' ? 380 : 1100, q: kind === 'wood' ? 2 : 0.8 });
+  }
+
+  /** Yanından geçen mermi */
+  whiz(volume = 1) {
+    if (!this.ready || volume <= 0.01) return;
+    this.noiseBurst({ gain: 0.32 * volume, decay: 0.11, freq: 3600, to: 1300, q: 4 });
+  }
+
+  /** Nişana geçme / bırakma */
+  ads(on = true) {
+    if (!this.ready) return;
+    this.noiseBurst({ gain: 0.09, decay: 0.07, freq: on ? 1500 : 1000, to: on ? 2300 : 700, q: 0.8 });
   }
 
   /** Roket ateşleme: vınlayan ıslık */
@@ -201,9 +340,10 @@ export class Sfx {
 
   explosion(volume = 1) {
     if (!this.ready || volume <= 0.01) return;
-    this.noiseBurst({ gain: 1.3 * volume, decay: 0.9, freq: 300, q: 0.4, type: 'lowpass' });
-    this.tone({ type: 'sine', from: 90, to: 25, gain: 1.0 * volume, decay: 0.8 });
-    this.noiseBurst({ gain: 0.6 * volume, decay: 0.25, freq: 1500, q: 0.5 });
+    this.noiseBurst({ gain: 0.8 * volume, decay: 0.05, freq: 2200, type: 'highpass' });
+    this.noiseBurst({ gain: 1.5 * volume, decay: 1.0, freq: 900, to: 90, q: 0.4, type: 'lowpass', verb: 0.9 });
+    this.tone({ type: 'sine', from: 105, to: 24, gain: 1.15 * volume, decay: 0.8 });
+    for (let i = 0; i < 4; i++) this.noiseBurst({ gain: 0.14 * volume, decay: 0.05, freq: 1200 + Math.random() * 1500, q: 2, delay: 0.35 + i * 0.11 + Math.random() * 0.06 });
   }
 
   // ---------------- Harita düzenekleri (NEO-İST Fabrika) ----------------
@@ -293,15 +433,24 @@ export class Sfx {
     this.noiseBurst({ gain: 0.2, decay: 0.04, freq: 3000, type: 'highpass' });
   }
 
-  hit() {
+  /** İsabet tıkı; kafaya isabette çınlayan ikinci ses */
+  hit(head = false) {
     if (!this.ready) return;
-    this.tone({ type: 'triangle', from: 1900, to: 1500, gain: 0.25, decay: 0.06 });
+    this.noiseBurst({ gain: 0.3, decay: 0.022, freq: 3800, q: 1.2 });
+    this.tone({ type: 'triangle', from: 1750, to: 1250, gain: 0.26, decay: 0.045 });
+    if (head) {
+      this.tone({ type: 'triangle', from: 2900, to: 2750, gain: 0.2, decay: 0.16, delay: 0.012 });
+      this.tone({ type: 'sine', from: 4350, to: 4200, gain: 0.08, decay: 0.2, delay: 0.012 });
+    }
   }
 
-  kill() {
+  /** Öldürme onayı: tok vuruş + iki nota */
+  kill(head = false) {
     if (!this.ready) return;
-    this.tone({ type: 'square', from: 660, gain: 0.12, decay: 0.09 });
-    this.tone({ type: 'square', from: 990, gain: 0.12, decay: 0.16, delay: 0.08 });
+    this.tone({ type: 'sine', from: 210, to: 60, gain: 0.55, decay: 0.12 });
+    this.noiseBurst({ gain: 0.35, decay: 0.05, freq: 1500, q: 0.8 });
+    this.tone({ type: 'triangle', from: head ? 990 : 740, gain: 0.2, decay: 0.09, delay: 0.03 });
+    this.tone({ type: 'triangle', from: head ? 1480 : 1110, gain: 0.2, decay: 0.2, delay: 0.1 });
   }
 
   hurt() {
@@ -320,17 +469,57 @@ export class Sfx {
     this.noiseBurst({ gain: 0.18, decay: 0.08, freq: 900, q: 0.6 });
   }
 
-  /** Şarjör animasyonu adımları: 'out' eski şarjör çıktı, 'in' yeni şarjör takıldı */
+  /**
+   * Doldurma animasyonu adımları: 'out' şarjör çıktı, 'in' takıldı, 'bolt' mekanizma çekilip bırakıldı,
+   * 'shell' tek fişek sürüldü, 'open' / 'close' kapak ya da silindir
+   */
   reloadStep(step) {
     if (!this.ready) return;
     if (step === 'out') {
-      this.noiseBurst({ gain: 0.35, decay: 0.05, freq: 2500, type: 'highpass' });
-      this.tone({ type: 'triangle', from: 520, to: 380, gain: 0.08, decay: 0.06 });
-    } else {
-      this.noiseBurst({ gain: 0.5, decay: 0.06, freq: 2200, type: 'highpass' });
-      this.tone({ type: 'square', from: 260, to: 140, gain: 0.12, decay: 0.05 });
-      this.noiseBurst({ gain: 0.35, decay: 0.05, freq: 1600, type: 'highpass', delay: 0.12 });
+      this.click(0.34, 2300);
+      this.noiseBurst({ gain: 0.2, decay: 0.09, freq: 1500, to: 900, q: 1, delay: 0.03 });
+    } else if (step === 'in') {
+      this.noiseBurst({ gain: 0.16, decay: 0.06, freq: 1100, q: 1 });
+      this.click(0.5, 1900, 0.05);
+      this.tone({ type: 'square', from: 210, to: 110, gain: 0.13, decay: 0.05, delay: 0.05 });
+    } else if (step === 'bolt') {
+      this.click(0.4, 2700);
+      this.noiseBurst({ gain: 0.18, decay: 0.07, freq: 2000, to: 3000, q: 1.5, delay: 0.02 });
+      this.click(0.55, 1700, 0.13);
+      this.tone({ type: 'square', from: 180, to: 90, gain: 0.1, decay: 0.05, delay: 0.13 });
+    } else if (step === 'shell') {
+      this.click(0.3, 1500 + Math.random() * 300);
+      this.click(0.36, 2400, 0.06);
+    } else if (step === 'open') {
+      this.click(0.4, 2100);
+      this.tone({ type: 'triangle', from: 1500, to: 1300, gain: 0.05, decay: 0.12 });
+    } else if (step === 'close') {
+      this.click(0.55, 1600);
+      this.tone({ type: 'square', from: 200, to: 95, gain: 0.12, decay: 0.05 });
     }
+  }
+
+  /** Hava desteği: yaklaşıp geçen uçak */
+  jet(volume = 1) {
+    if (!this.ready || volume <= 0.01) return;
+    this.noiseBurst({ gain: 0.32 * volume, decay: 2.6, freq: 240, to: 700, q: 0.7, verb: 0.4 });
+    this.tone({ type: 'sawtooth', from: 92, to: 128, gain: 0.11 * volume, decay: 1.5 });
+    this.tone({ type: 'sawtooth', from: 128, to: 70, gain: 0.12 * volume, decay: 1.6, delay: 1.2 });
+    this.tone({ type: 'sine', from: 1500, to: 520, gain: 0.07 * volume, decay: 0.9, delay: 1.2 }); // düşen bomba ıslığı
+  }
+
+  /** Radar: iki bip (rakibinki pes) */
+  radar(ours = true) {
+    if (!this.ready) return;
+    const f = ours ? 1240 : 520;
+    this.tone({ type: 'sine', from: f, gain: 0.2, decay: 0.12, verb: 0.3 });
+    this.tone({ type: 'sine', from: f * 1.33, gain: 0.2, decay: 0.3, delay: 0.14 });
+  }
+
+  /** Seri ödülü kazanıldı */
+  reward() {
+    if (!this.ready) return;
+    [523, 784, 1047].forEach((f, i) => this.tone({ type: 'triangle', from: f, gain: 0.2, decay: 0.16, delay: i * 0.07 }));
   }
 
   /** Zıplama pedi */
@@ -345,6 +534,15 @@ export class Sfx {
     if (!this.ready) return;
     this.tone({ type: 'square', from: 660, to: 990, gain: 0.12, decay: 0.12 });
     this.tone({ type: 'square', from: 990, gain: 0.1, decay: 0.1, delay: 0.08 });
+  }
+
+  /** Altın ördek: "vak vak" */
+  quack(n = 2) {
+    if (!this.ready) return;
+    for (let i = 0; i < n; i++) {
+      this.tone({ type: 'sawtooth', from: 520, to: 300, gain: 0.13, decay: 0.13, delay: i * 0.17 });
+      this.tone({ type: 'square', from: 780, to: 440, gain: 0.05, decay: 0.12, delay: i * 0.17 });
+    }
   }
 
   /** Takım işareti */

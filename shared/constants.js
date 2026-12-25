@@ -55,6 +55,15 @@ export const PLAYER = {
   STAMINA_JUMP: 8, // zıplama da biraz yorar
 };
 
+// Kayma: koşarken çömelme tuşu. Hızlı başlar, yavaşlayarak çömelme hızına iner; zıplama kaymayı keser (hız korunur).
+export const SLIDE = { SPEED: 11.6, MS: 720, MIN_MS: 220, COOLDOWN: 450, STAMINA: 10, STEER: 2.2 };
+
+// Tırmanma: boş ellerle zıplama tuşu basılıyken önündeki alçak engelin üstüne çıkılır
+export const MANTLE = { REACH: 0.75, MIN: 0.5, MAX: 1.45, TOTAL: 1.75, SPEED: 5 };
+
+// Can yenileme: bir süre hasar almayan oyuncu kendiliğinden iyileşir
+export const REGEN = { DELAY: 5000, PER_SEC: 22 };
+
 // Sunucudaki isabet kutuları (ayak pozisyonuna göre)
 export const HITBOX = {
   HEAD_Y: 1.5,
@@ -67,10 +76,29 @@ export const HITBOX = {
   // Bacak bölgesi: gövde kutusunun bu yüksekliğin altındaki kısmı
   LEG_TOP: 0.8,
   CROUCH_LEG_TOP: 0.45,
+  // Göğüs bölgesi: gövde kutusunun bu yüksekliğin üstündeki kısmı (silahın CHEST_MULT çarpanı)
+  CHEST_BOTTOM: 1.0,
+  CROUCH_CHEST_BOTTOM: 0.62,
 };
 
-// Vücut bölgesine göre hasar çarpanı: kafa silahın HEADSHOT_MULT değeri, gövde 1, bacak LEG
-export const DAMAGE_ZONE = { LEG: 0.7 };
+// Vücut bölgesine göre hasar çarpanı: kafa silahın HEADSHOT_MULT değeri, göğüs CHEST_MULT (yoksa 1), karın 1, bacak LEG
+export const DAMAGE_ZONE = { LEG: 0.8 };
+
+// Oyuncu - oyuncu çarpışması (bkz. shared/collision.js). Oyuncular iç içe giremez, birbirinin içinden geçemez.
+export const COLLIDE = {
+  DIST: 0.7, // iki oyuncunun merkezleri arasındaki en az yatay uzaklık (2 × RADIUS)
+  SLOP: 0.03, // bu kadarlık iç içelik düzeltilmez (titreme olmasın)
+  TEAM_SOFT: 0.12, // takım arkadaşına bu kadar sokulunabilir: karşı taraf bunu görüp kenara itilir (koridor kilitlenmez)
+  YIELD: 0.3, // takım arkadaşı üstüme yürüyorsa temasa bu kadar kala yana / geriye açılırım (gecikmeyi telafi eder)
+  YIELD_SPEED: 2.5, // en yüksek açılma hızı (m/sn)
+  PUSH: 12, // iç içelik başına itme hızı (1/sn)
+  PUSH_MAX: 4.5, // en yüksek itme hızı (m/sn)
+  HEAD_SLIDE: 3.5, // birinin kafasına basınca yana kayma hızı (m/sn)
+  LEAD: 45, // çarpışmada rakip şu anki tahmini yerinde sayılır: girdi + sunucu adımı gecikmesi (ms, üstüne ping eklenir)
+  LEAD_MAX: 300, // en fazla bu kadar ileri tahmin (ms)
+  LEAD_SPEED: 14, // bundan hızlı yer değiştirme ışınlanmadır, tahmin yapılmaz (m/sn)
+  SERVER_DEEP: 0.35, // sunucu: merkezler bundan yakınken daha da yaklaşan hareket reddedilir
+};
 
 // Girdi bayrakları (input.f ve snapshot flags)
 export const FLAG = { MOVING: 1, RUNNING: 2, AIR: 4, CROUCH: 8, SCOPED: 16, PROTECTED: 32, FROZEN: 64, BURNING: 128, POISONED: 256 };
@@ -82,36 +110,56 @@ export const FALL = { SAFE_SPEED: 11, DAMAGE_PER_SPEED: 1.4, MAX_DAMAGE: 20 };
 // Havuz suyu: suyun içindeki oyuncu her TICK ms'de DAMAGE can kaybeder (ilk TICK hasarsız)
 export const WATER = { DAMAGE: 3, TICK: 1000 };
 
-// Sağ tık nişan (AWP dışındaki ateşli silahlar)
+// Sağ tık nişan (AWP dışındaki ateşli silahlar). Nişandayken sapma silahın ADS_SPREAD değerinden gelir;
+// SPREAD_MULT sadece ADS_SPREAD'i olmayan silahlar içindir.
 export const ADS = { FOV_MULT: 0.78, SPREAD_MULT: 0.35, SPEED_MULT: 0.72 };
 
 // ---- Silahlar ----
 // Her oyuncu bir ana silah, bir tabanca ve bir bomba seçer (B tuşu / maç başı). Bıçak herkeste var.
 // Tuşlar: 1 ana silah · 2 tabanca · 3 bıçak · 4 bomba (fare tekeri / Q ile de değişir)
 // cat: primary | pistol | melee | grenade
+//
+// Denge (100 can). Sayıları değiştirince: node tools/denge.mjs → docs/BALANCE.md tablosu yeniden üretilir.
+//   RANGE_FALL [a, b, m]: a metreye kadar tam hasar, b metreden sonra hasarın m katı (arada doğrusal)
+//   BEST [a, b]: silahın en iyi olduğu mesafe (arayüzde gösterilir) · ROLE: rol yazısı
+//   HEADSHOT_MULT kafa · CHEST_MULT göğüs (yoksa 1) · DAMAGE_ZONE.LEG bacak çarpanı
+//   RECOIL (derece / atış): up yukarı, side yana, pattern yana sapmanın sırası (-1..1), recover toparlanma (derece/sn)
+//   ADS_MS nişan alma süresi · SPRINT_OUT_MS koşudan ateşe geçiş · MOVE_MULT yürüme hızı çarpanı
+//   RELOAD_MS şarjörde mermi varken, RELOAD_EMPTY_MS şarjör boşken doldurma süresi (sunucu da bunları kullanır)
+//   HIP_SPREAD / ADS_SPREAD (radyan): base durarak, move yürürken, run koşarken, air havada; grow atış başına
+//   eklenen, max en fazla eklenen sapma · SPREAD_RECOVER (radyan/sn) ateş kesilince toparlanma
+//   Eski adlar (SPEED_MULT, RELOAD_TIME, SPREAD_BASE, SPREAD_MOVE, SPREAD_RUN, SPREAD_AIR, FALLOFF, MIN_FALLOFF)
+//   aşağıda bu değerlerden türetilir.
 export const WEAPONS = {
   rifle: {
-    id: 'rifle', cat: 'primary', NAME: 'INK-47', kind: 'gun', DESC: 'Güçlü otomatik tüfek',
-    DAMAGE: 22, HEADSHOT_MULT: 3, FIRE_INTERVAL: 110, MAG_SIZE: 30, RESERVE: 90, RELOAD_TIME: 1800, RANGE: 150,
-    SPREAD_BASE: 0.003, SPREAD_MOVE: 0.02, SPREAD_RUN: 0.035, SPREAD_AIR: 0.06, RECOIL: 0.012,
-    AUTO: true, SPEED_MULT: 1,
+    id: 'rifle', cat: 'primary', NAME: 'INK-47', kind: 'gun', DESC: 'Güçlü otomatik tüfek', ROLE: 'TAARRUZ', BEST: [12, 35],
+    DAMAGE: 26, HEADSHOT_MULT: 1.7, RANGE_FALL: [30, 70, 0.7], FIRE_INTERVAL: 112, MAG_SIZE: 30, RESERVE: 90, RANGE: 150,
+    RELOAD_MS: 1900, RELOAD_EMPTY_MS: 2400, ADS_MS: 240, SPRINT_OUT_MS: 200, MOVE_MULT: 0.97,
+    HIP_SPREAD: { base: 0.02, move: 0.028, run: 0.04, air: 0.07, grow: 0.0022, max: 0.022 },
+    ADS_SPREAD: { base: 0.0012, move: 0.0035, grow: 0.0005, max: 0.004 }, SPREAD_RECOVER: 0.09,
+    RECOIL: { up: 0.52, side: 0.2, pattern: [0, 0.2, -0.2, 0.3, 0.7, 1, 0.8, 0.3, -0.4, -1, -1, -0.6, 0, 0.6, 1, 0.5], recover: 13 },
+    AUTO: true,
   },
   awp: {
-    id: 'awp', cat: 'primary', NAME: 'AWP', kind: 'gun', DESC: 'Dürbünlü keskin nişancı, kafaya tek atış',
-    // Kafaya tek atış (170); gövdeye 85 → iki atış (ya da hasar almış rakibe tek); bacağa ~60
-    DAMAGE: 85, HEADSHOT_MULT: 2, FIRE_INTERVAL: 1450, MAG_SIZE: 5, RESERVE: 20, RELOAD_TIME: 2900, RANGE: 300,
+    id: 'awp', cat: 'primary', NAME: 'AWP', kind: 'gun', DESC: 'Dürbünlü keskin nişancı, kafaya ve göğse tek atış', ROLE: 'KESKİN NİŞANCI', BEST: [30, 150],
+    // Kafa (180) ve göğüs (104) tek atış; karına 90, bacağa 72 → iki atış. Yavaş: ıskalarsan ceza büyük.
+    DAMAGE: 90, HEADSHOT_MULT: 2, CHEST_MULT: 1.16, RANGE_FALL: [200, 300, 0.9], FIRE_INTERVAL: 1450, MAG_SIZE: 5, RESERVE: 20, RANGE: 300,
+    RELOAD_MS: 2600, RELOAD_EMPTY_MS: 3300, ADS_MS: 420, SPRINT_OUT_MS: 280, MOVE_MULT: 0.86,
     // Dürbünsüz çok dağınık, dürbünle durunca neredeyse tam isabet
-    SPREAD_BASE: 0.07, SPREAD_MOVE: 0.1, SPREAD_RUN: 0.14, SPREAD_AIR: 0.2,
+    HIP_SPREAD: { base: 0.07, move: 0.1, run: 0.14, air: 0.2, grow: 0, max: 0 },
     // Dürbünle durarak sapma yok (mermi tam nişangâha gider); yürürken çok az
-    SPREAD_SCOPED: 0, SPREAD_SCOPED_MOVE: 0.004, RECOIL: 0.028,
-    AUTO: false, SPEED_MULT: 0.84,
+    SPREAD_SCOPED: 0, SPREAD_SCOPED_MOVE: 0.004, RECOIL: { up: 1.6, side: 0.2, recover: 6 },
+    AUTO: false,
     ZOOM_FOV: [40, 15], // dürbün seviyeleri (sağ tık)
   },
   knife: {
-    id: 'knife', cat: 'melee', NAME: 'SHIV', kind: 'melee',
-    DAMAGE: 35, HEAVY_DAMAGE: 80, HEADSHOT_MULT: 2, FIRE_INTERVAL: 420, HEAVY_INTERVAL: 1000, RANGE: 2.1,
-    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: 0,
-    AUTO: true, SPEED_MULT: 1.1, MAG_SIZE: 0,
+    id: 'knife', cat: 'melee', NAME: 'SHIV', kind: 'melee', ROLE: 'YAKIN DÖVÜŞ', BEST: [0, 2],
+    // Sol tık 50 (iki vuruş), sağ tık 75 ağır; arkadan (BACKSTAB) tek vuruş.
+    // LUNGE: nişangâhın ucundaki rakip RANGE'den uzakta ama LUNGE.RANGE içindeyse ona doğru atılırsın, vuruş MS sonra iner
+    DAMAGE: 50, HEAVY_DAMAGE: 75, HEADSHOT_MULT: 1.2, BACKSTAB: 2.2, FIRE_INTERVAL: 450, HEAVY_INTERVAL: 1000, RANGE: 2.1,
+    LUNGE: { RANGE: 3.1, SPEED: 10, MS: 110, CONE: 0.3 },
+    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: { up: 0, side: 0, recover: 0 },
+    SPRINT_OUT_MS: 0, MOVE_MULT: 1.12, AUTO: true, MAG_SIZE: 0,
   },
   he: {
     id: 'he', cat: 'grenade', NAME: 'KABOOM', kind: 'grenade', DESC: 'Patlayıcı bomba',
@@ -140,61 +188,85 @@ export const WEAPONS = {
 };
 Object.assign(WEAPONS, {
   carbine: {
-    id: 'carbine', cat: 'primary', NAME: 'STREAK-4', kind: 'gun', DESC: 'İsabetli, hızlı karabina',
-    DAMAGE: 20, HEADSHOT_MULT: 3.2, FIRE_INTERVAL: 95, MAG_SIZE: 30, RESERVE: 90, RELOAD_TIME: 2000, RANGE: 160,
-    SPREAD_BASE: 0.002, SPREAD_MOVE: 0.015, SPREAD_RUN: 0.03, SPREAD_AIR: 0.06, RECOIL: 0.009,
-    AUTO: true, SPEED_MULT: 1,
+    id: 'carbine', cat: 'primary', NAME: 'STREAK-4', kind: 'gun', DESC: 'İsabetli, hızlı karabina', ROLE: 'TAARRUZ', BEST: [12, 32],
+    DAMAGE: 23, HEADSHOT_MULT: 1.6, RANGE_FALL: [26, 62, 0.7], FIRE_INTERVAL: 82, MAG_SIZE: 30, RESERVE: 90, RANGE: 160,
+    RELOAD_MS: 1800, RELOAD_EMPTY_MS: 2300, ADS_MS: 220, SPRINT_OUT_MS: 180, MOVE_MULT: 0.98,
+    HIP_SPREAD: { base: 0.018, move: 0.025, run: 0.036, air: 0.065, grow: 0.0018, max: 0.018 },
+    ADS_SPREAD: { base: 0.0008, move: 0.003, grow: 0.0004, max: 0.003 }, SPREAD_RECOVER: 0.09,
+    RECOIL: { up: 0.36, side: 0.13, pattern: [0, -0.2, 0.2, -0.3, -0.7, -1, -0.6, 0, 0.6, 1, 1, 0.5, 0, -0.5], recover: 13 },
+    AUTO: true,
   },
   smg: {
-    id: 'smg', cat: 'primary', NAME: 'BUZZ-5', kind: 'gun', DESC: 'Çok hızlı, hafif hafif makineli',
-    DAMAGE: 15, HEADSHOT_MULT: 2.8, FIRE_INTERVAL: 78, MAG_SIZE: 30, RESERVE: 120, RELOAD_TIME: 1700, RANGE: 90,
-    SPREAD_BASE: 0.006, SPREAD_MOVE: 0.012, SPREAD_RUN: 0.02, SPREAD_AIR: 0.05, RECOIL: 0.007,
-    AUTO: true, SPEED_MULT: 1.08,
+    id: 'smg', cat: 'primary', NAME: 'BUZZ-5', kind: 'gun', DESC: 'Çok hızlı, hafif hafif makineli', ROLE: 'YAKIN MESAFE', BEST: [0, 12],
+    DAMAGE: 22, HEADSHOT_MULT: 1.5, RANGE_FALL: [10, 26, 0.55], FIRE_INTERVAL: 70, MAG_SIZE: 32, RESERVE: 128, RANGE: 90,
+    RELOAD_MS: 1600, RELOAD_EMPTY_MS: 2050, ADS_MS: 190, SPRINT_OUT_MS: 130, MOVE_MULT: 1.06,
+    HIP_SPREAD: { base: 0.014, move: 0.018, run: 0.026, air: 0.05, grow: 0.0013, max: 0.013 },
+    ADS_SPREAD: { base: 0.003, move: 0.0055, grow: 0.0006, max: 0.006 }, SPREAD_RECOVER: 0.1,
+    RECOIL: { up: 0.32, side: 0.17, pattern: [0, 0.4, -0.4, 0.6, -0.2, -0.8, 0.5, 1, -0.6, -1, 0.3, 0.8], recover: 14 },
+    AUTO: true,
   },
   lmg: {
-    id: 'lmg', cat: 'primary', NAME: 'THUNDER', kind: 'gun', DESC: '100 mermilik ağır makineli',
-    DAMAGE: 23, HEADSHOT_MULT: 2.6, FIRE_INTERVAL: 92, MAG_SIZE: 100, RESERVE: 200, RELOAD_TIME: 4300, RANGE: 150,
-    SPREAD_BASE: 0.009, SPREAD_MOVE: 0.04, SPREAD_RUN: 0.06, SPREAD_AIR: 0.1, RECOIL: 0.013,
-    AUTO: true, SPEED_MULT: 0.8,
+    id: 'lmg', cat: 'primary', NAME: 'THUNDER', kind: 'gun', DESC: '100 mermilik ağır makineli', ROLE: 'BASTIRMA', BEST: [30, 60],
+    DAMAGE: 24, HEADSHOT_MULT: 1.5, RANGE_FALL: [48, 90, 0.8], FIRE_INTERVAL: 94, MAG_SIZE: 100, RESERVE: 200, RANGE: 150,
+    RELOAD_MS: 4200, RELOAD_EMPTY_MS: 5200, ADS_MS: 390, SPRINT_OUT_MS: 310, MOVE_MULT: 0.82,
+    HIP_SPREAD: { base: 0.034, move: 0.046, run: 0.06, air: 0.1, grow: 0.0014, max: 0.02 },
+    ADS_SPREAD: { base: 0.0016, move: 0.006, grow: 0.0003, max: 0.003 }, SPREAD_RECOVER: 0.06,
+    RECOIL: { up: 0.44, side: 0.26, pattern: [0, 0.5, 1, 0.4, -0.5, -1, -0.4, 0.6, 1, 0, -1, -0.6], recover: 10 },
+    AUTO: true,
   },
   popper: {
-    id: 'popper', cat: 'pistol', NAME: 'POPGUN', kind: 'gun', DESC: 'Hafif, isabetli tabanca',
-    DAMAGE: 21, HEADSHOT_MULT: 3.4, FIRE_INTERVAL: 150, MAG_SIZE: 12, RESERVE: 36, RELOAD_TIME: 1600, RANGE: 120,
-    SPREAD_BASE: 0.005, SPREAD_MOVE: 0.02, SPREAD_RUN: 0.03, SPREAD_AIR: 0.06, RECOIL: 0.016,
-    AUTO: false, SPEED_MULT: 1.05,
+    id: 'popper', cat: 'pistol', NAME: 'POPGUN', kind: 'gun', DESC: 'Hafif, isabetli tabanca', ROLE: 'YEDEK SİLAH', BEST: [0, 14],
+    DAMAGE: 24, HEADSHOT_MULT: 1.75, RANGE_FALL: [12, 34, 0.6], FIRE_INTERVAL: 130, MAG_SIZE: 14, RESERVE: 42, RANGE: 120,
+    RELOAD_MS: 1300, RELOAD_EMPTY_MS: 1700, ADS_MS: 150, SPRINT_OUT_MS: 110, MOVE_MULT: 1.05,
+    HIP_SPREAD: { base: 0.012, move: 0.018, run: 0.028, air: 0.055, grow: 0.004, max: 0.016 },
+    ADS_SPREAD: { base: 0.0015, move: 0.004, grow: 0.0012, max: 0.005 }, SPREAD_RECOVER: 0.07,
+    RECOIL: { up: 0.75, side: 0.2, pattern: [0.3, -0.5, 0.6, -0.3, 0.2, -0.6], recover: 12 },
+    AUTO: false,
   },
   cannon: {
-    id: 'cannon', cat: 'pistol', NAME: 'HAND CANNON', kind: 'gun', DESC: '.50 ağır tabanca, kafaya tek atış',
-    DAMAGE: 42, HEADSHOT_MULT: 3, FIRE_INTERVAL: 300, MAG_SIZE: 7, RESERVE: 21, RELOAD_TIME: 2100, RANGE: 140,
-    SPREAD_BASE: 0.008, SPREAD_MOVE: 0.04, SPREAD_RUN: 0.06, SPREAD_AIR: 0.1, RECOIL: 0.045,
-    AUTO: false, SPEED_MULT: 1.02,
+    id: 'cannon', cat: 'pistol', NAME: 'HAND CANNON', kind: 'gun', DESC: '.50 ağır tabanca, yakında kafaya tek atış', ROLE: 'YEDEK SİLAH', BEST: [0, 13],
+    DAMAGE: 42, HEADSHOT_MULT: 2.4, RANGE_FALL: [13, 38, 0.6], FIRE_INTERVAL: 260, MAG_SIZE: 7, RESERVE: 21, RANGE: 140,
+    RELOAD_MS: 1700, RELOAD_EMPTY_MS: 2200, ADS_MS: 190, SPRINT_OUT_MS: 140, MOVE_MULT: 1.02,
+    HIP_SPREAD: { base: 0.02, move: 0.03, run: 0.045, air: 0.09, grow: 0.012, max: 0.03 },
+    ADS_SPREAD: { base: 0.0015, move: 0.005, grow: 0.004, max: 0.012 }, SPREAD_RECOVER: 0.06,
+    RECOIL: { up: 2.1, side: 0.5, pattern: [0.4, -0.6, 0.8, -0.3, 0.5, -1], recover: 11 },
+    AUTO: false,
     TWIRL: true, DEPLOY: 750, // çekilirken parmakta döner
   },
   revolver: {
-    id: 'revolver', cat: 'pistol', NAME: 'SIXER', kind: 'gun', DESC: 'Kovboy tabancası: 6 mermi, ağır vuruş',
-    DAMAGE: 36, HEADSHOT_MULT: 3, FIRE_INTERVAL: 380, MAG_SIZE: 6, RESERVE: 30, RELOAD_TIME: 2600, RANGE: 140,
-    SPREAD_BASE: 0.004, SPREAD_MOVE: 0.03, SPREAD_RUN: 0.05, SPREAD_AIR: 0.09, RECOIL: 0.04,
-    AUTO: false, SPEED_MULT: 1.04, KICK: 1.8,
+    id: 'revolver', cat: 'pistol', NAME: 'SIXER', kind: 'gun', DESC: 'Kovboy tabancası: 6 mermi, göğse iki atış yeter', ROLE: 'YEDEK SİLAH', BEST: [0, 22],
+    DAMAGE: 46, HEADSHOT_MULT: 2.2, CHEST_MULT: 1.1, RANGE_FALL: [22, 50, 0.65], FIRE_INTERVAL: 380, MAG_SIZE: 6, RESERVE: 30, RANGE: 140,
+    RELOAD_MS: 2300, RELOAD_EMPTY_MS: 2600, ADS_MS: 200, SPRINT_OUT_MS: 150, MOVE_MULT: 1.03,
+    HIP_SPREAD: { base: 0.018, move: 0.028, run: 0.042, air: 0.08, grow: 0.01, max: 0.025 },
+    ADS_SPREAD: { base: 0.0008, move: 0.004, grow: 0.003, max: 0.008 }, SPREAD_RECOVER: 0.05,
+    RECOIL: { up: 1.9, side: 0.35, pattern: [0.3, -0.5, 0.6, -0.8, 0.4, -0.2], recover: 9 },
+    AUTO: false, KICK: 1.8,
     TWIRL: true, DEPLOY: 750,
   },
   shotgun: {
-    id: 'shotgun', cat: 'primary', NAME: 'KA-CHUNK', kind: 'gun', DESC: 'Pompalı: yakında çok güçlü, uzakta etkisiz',
-    // Bir atışta PELLETS saçma, her biri DAMAGE. FALLOFF [a, b]: a metreye kadar tam hasar, b metrede %MIN_FALLOFF
-    DAMAGE: 13, PELLETS: 9, PELLET_SPREAD: 0.07, FALLOFF: [6, 22], MIN_FALLOFF: 0.2,
-    HEADSHOT_MULT: 1.6, FIRE_INTERVAL: 850, MAG_SIZE: 6, RESERVE: 24, RELOAD_TIME: 2800, RANGE: 40,
-    SPREAD_BASE: 0.004, SPREAD_MOVE: 0.01, SPREAD_RUN: 0.02, SPREAD_AIR: 0.04, RECOIL: 0.05,
-    AUTO: false, SPEED_MULT: 0.98, KICK: 2,
+    id: 'shotgun', cat: 'primary', NAME: 'KA-CHUNK', kind: 'gun', DESC: 'Pompalı: dibinde tek atış, uzakta etkisiz', ROLE: 'BASKIN', BEST: [0, 5],
+    // Bir atışta PELLETS saçma, her biri DAMAGE. Tek atış sadece bütün saçmalar gövdeye gelince (≈5 m)
+    DAMAGE: 13, PELLETS: 9, PELLET_SPREAD: 0.07, RANGE_FALL: [4.5, 16, 0.15],
+    HEADSHOT_MULT: 1.3, FIRE_INTERVAL: 850, MAG_SIZE: 6, RESERVE: 24, RANGE: 40,
+    RELOAD_MS: 2500, RELOAD_EMPTY_MS: 2900, ADS_MS: 230, SPRINT_OUT_MS: 190, MOVE_MULT: 0.98,
+    HIP_SPREAD: { base: 0.006, move: 0.012, run: 0.02, air: 0.04, grow: 0, max: 0 },
+    ADS_SPREAD: { base: 0.002, move: 0.005, grow: 0, max: 0 }, SPREAD_RECOVER: 0.05,
+    RECOIL: { up: 2.6, side: 0.5, pattern: [0.4, -0.4], recover: 8 },
+    AUTO: false, KICK: 2,
   },
   bazooka: {
-    id: 'bazooka', cat: 'primary', NAME: 'BAZOOKA', kind: 'gun', DESC: 'Lazer güdümlü roketatar: sağ tıkla hedefle, roket kırmızı noktaya gider',
-    // Roket SPEED m/s ile gider, ilk çarptığı yerde RADIUS içinde patlar (doğrudan isabet: tam hasar)
+    id: 'bazooka', cat: 'primary', NAME: 'BAZOOKA', kind: 'gun', DESC: 'Lazer güdümlü roketatar: sağ tıkla hedefle, roket kırmızı noktaya gider', ROLE: 'PATLAYICI', BEST: [10, 40],
+    // Roket SPEED m/s ile gider, ilk çarptığı yerde RADIUS içinde patlar (doğrudan isabet: DAMAGE, çevresi: SPLASH × uzaklık)
     // Half-Life RPG gibi: sağ tık basılıyken kırmızı lazer noktası çıkar; uçuştaki roket her an o noktaya
     // döner (en fazla TURN_RATE rad/s). Lazer kapalıysa roket dümdüz gider.
-    ROCKET: true, DAMAGE: 130, RADIUS: 5, SPEED: 32, LIFETIME: 7000, HEADSHOT_MULT: 1,
+    ROCKET: true, DAMAGE: 130, SPLASH: 95, RADIUS: 4.5, SPEED: 32, LIFETIME: 7000, HEADSHOT_MULT: 1,
     GUIDED: true, TURN_RATE: 3.2, LASER_RANGE: 200, LASER_TIMEOUT: 400,
-    FIRE_INTERVAL: 1200, MAG_SIZE: 1, RESERVE: 3, RELOAD_TIME: 3000, RANGE: 200,
-    SPREAD_BASE: 0.003, SPREAD_MOVE: 0.02, SPREAD_RUN: 0.04, SPREAD_AIR: 0.06, RECOIL: 0.06,
-    AUTO: false, SPEED_MULT: 0.8, KICK: 2.2,
+    FIRE_INTERVAL: 1200, MAG_SIZE: 1, RESERVE: 3, RANGE: 200,
+    RELOAD_MS: 3000, RELOAD_EMPTY_MS: 3000, ADS_MS: 400, SPRINT_OUT_MS: 320, MOVE_MULT: 0.8,
+    HIP_SPREAD: { base: 0.01, move: 0.025, run: 0.04, air: 0.06, grow: 0, max: 0 },
+    ADS_SPREAD: { base: 0.002, move: 0.006, grow: 0, max: 0 }, SPREAD_RECOVER: 0.05,
+    RECOIL: { up: 3, side: 0.6, recover: 7 },
+    AUTO: false, KICK: 2.2,
   },
   molotov: {
     id: 'molotov', cat: 'grenade', NAME: 'MOLOTOF', kind: 'grenade', DESC: 'Çarptığı yerde alev halısı: içinden geçen yanar',
@@ -206,19 +278,21 @@ Object.assign(WEAPONS, {
 });
 Object.assign(WEAPONS, {
   flamer: {
-    id: 'flamer', cat: 'primary', NAME: 'DRAGON', kind: 'gun', DESC: 'Alev silahı: yakındakini yakar',
+    id: 'flamer', cat: 'primary', NAME: 'DRAGON', kind: 'gun', DESC: 'Alev silahı: yakındakini yakar', ROLE: 'ALAN KONTROLÜ', BEST: [0, 5],
     // SPRAY: mermi yerine püskürtme. RANGE metre içinde, bakış yönünden CONE radyana kadar olan herkese
     // her atışta DAMAGE hasar (duvar arkası etkilenmez)
-    SPRAY: 'fire', CONE: 0.2, DAMAGE: 6, HEADSHOT_MULT: 1, FIRE_INTERVAL: 100, MAG_SIZE: 60, RESERVE: 120, RELOAD_TIME: 2800, RANGE: 7,
-    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: 0.0015,
-    AUTO: true, SPEED_MULT: 0.92, KICK: 0.25,
+    SPRAY: 'fire', CONE: 0.2, DAMAGE: 13, HEADSHOT_MULT: 1, RANGE_FALL: [4.5, 8, 0.5], FIRE_INTERVAL: 100, MAG_SIZE: 60, RESERVE: 120, RANGE: 8,
+    RELOAD_MS: 2600, RELOAD_EMPTY_MS: 2900, ADS_MS: 260, SPRINT_OUT_MS: 220, MOVE_MULT: 0.92,
+    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: { up: 0.05, side: 0.03, recover: 6 },
+    AUTO: true, KICK: 0.25,
   },
   freezer: {
-    id: 'freezer', cat: 'primary', NAME: 'BRRR-9', kind: 'gun', DESC: 'Dondurucu: yeterince püskürtürsen rakip donar',
+    id: 'freezer', cat: 'primary', NAME: 'BRRR-9', kind: 'gun', DESC: 'Dondurucu: yeterince püskürtürsen rakip donar', ROLE: 'ALAN KONTROLÜ', BEST: [0, 6],
     // CHILL: bu kadar isabet (FREEZE.CHILL_WINDOW arayla) rakibi FREEZE_MS dondurur
-    SPRAY: 'ice', CONE: 0.17, DAMAGE: 3, CHILL: 8, FREEZE_MS: 2500, HEADSHOT_MULT: 1, FIRE_INTERVAL: 100, MAG_SIZE: 50, RESERVE: 100, RELOAD_TIME: 2800, RANGE: 8,
-    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: 0.001,
-    AUTO: true, SPEED_MULT: 0.95, KICK: 0.2,
+    SPRAY: 'ice', CONE: 0.17, DAMAGE: 5, CHILL: 8, FREEZE_MS: 2200, HEADSHOT_MULT: 1, RANGE_FALL: [6, 9, 0.6], FIRE_INTERVAL: 100, MAG_SIZE: 50, RESERVE: 100, RANGE: 9,
+    RELOAD_MS: 2600, RELOAD_EMPTY_MS: 2900, ADS_MS: 260, SPRINT_OUT_MS: 220, MOVE_MULT: 0.95,
+    SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: { up: 0.04, side: 0.02, recover: 6 },
+    AUTO: true, KICK: 0.2,
   },
   flash: {
     id: 'flash', cat: 'grenade', NAME: 'FLASH', kind: 'grenade', DESC: 'Flaş bombası: gören herkesin gözü kamaşır',
@@ -252,6 +326,16 @@ export const STREAK = {
   ENDED: 5, // bu kadarlık seriyi bitiren de duyurulur
 };
 
+// Seri ödülleri: ölmeden NEED kişi öldüren kazanır, X ile kullanır (Silah Yarışı'nda yok)
+export const KILLSTREAK = {
+  ORDER: ['radar', 'supply', 'strike'],
+  radar: { NEED: 3, NAME: 'RADAR', DESC: 'Rakipler 20 sn mini haritada', MS: 20000 },
+  supply: { NEED: 5, NAME: 'CEPHANE', DESC: 'Can, mermi ve bombalar dolar' },
+  strike: { NEED: 7, NAME: 'HAVA DESTEĞİ', DESC: 'Baktığın yere bomba sırası', RANGE: 90, BOMBS: 6, GAP: 3.2, DELAY: 1900, STEP: 130 },
+};
+// Hava desteğinin bombası (elde taşınmaz)
+export const STRIKE_BOMB = { DAMAGE: 130, RADIUS: 5.2 };
+
 // Sahte Kopya: düştüğü yerde atanın karton kopyası dikilir; rakipler (ve botlar) ona ateş eder
 WEAPONS.decoy = {
   id: 'decoy', cat: 'grenade', NAME: 'SAHTE KOPYA', kind: 'grenade', DESC: 'Düştüğü yerde senin kopyan dikilir, rakibi kandırır',
@@ -261,33 +345,81 @@ WEAPONS.decoy = {
 
 // ---- Yay ve oklar ----
 // Yay HİÇBİR silah seçim listesinde yok: sadece cephaneliği (map.arsenal) yay içeren haritada elde olur.
-// Sol tık basılı: yay gerilir (DRAW_TIME'da tam gerilir), bırakınca ok atılır · sağ tık: germeyi iptal · E: ok türü.
-// Ok yer çekimiyle eğik gider; tam gerilmiş okun düz zemindeki en uzun menzili haritanın en uzun
-// mesafesinin (köşegen) ARROW.RANGE_K'sı kadardır (bkz. shared/grenade.js bowSpeed).
+// Sol tık basılı: yay gerilir (DRAW_TIME'da tam gerilir), bırakınca ok atılır · sağ tık basılı: yakınlaş · R: germeyi iptal · E: ok türü.
+// Ok yer çekimiyle eğik gider; tam gerilmiş okun hızı ARROW.SPEED (her haritada aynı, el alışkanlığı bozulmaz).
 WEAPONS.bow = {
   id: 'bow', cat: 'primary', NAME: 'YAY', kind: 'bow', DESC: 'Gerdikçe uzağa giden ok: normal, alevli, zehirli',
-  DAMAGE: 25, HEADSHOT_MULT: 1, FIRE_INTERVAL: 650, DRAW_TIME: 1100, MIN_POWER: 0.15, RANGE: 200,
+  DAMAGE: 55, HEADSHOT_MULT: 1, FIRE_INTERVAL: 420, DRAW_TIME: 620, MIN_POWER: 0.4, RANGE: 200,
   SPREAD_BASE: 0, SPREAD_MOVE: 0, SPREAD_RUN: 0, SPREAD_AIR: 0, RECOIL: 0,
-  AUTO: false, SPEED_MULT: 1, DRAW_SLOW: 0.45, MAG_SIZE: 0,
+  AUTO: false, MOVE_MULT: 1, DRAW_SLOW: 0.22, ZOOM: 1.9, MAG_SIZE: 0,
 };
-// Ok türleri. normal: gövdeye DAMAGE, kafaya HEAD_DAMAGE (100 = tek atış). fire / poison: gövdeye çarpınca anlık hasar
-// yok, kafaya HEAD_DAMAGE (50) anında; her iki durumda TICKS kez, TICK ms arayla DOT hasar (ilk vuruş çarptığı an).
+// Ok türleri. Gövdeye DAMAGE (az gerilmiş okta azalır), kafaya HEAD_DAMAGE (normal: 100 = tek atış).
+// fire / poison ayrıca TICKS kez, TICK ms arayla DOT hasar verir (ilk vuruş çarptığı an).
 // Her ok kendi sayacını taşır: art arda gelen oklar üst üste biner (2 alevli ok → saniyede 20).
 export const ARROW = {
   TYPES: ['normal', 'fire', 'poison'],
-  normal: { NAME: 'NORMAL OK', COUNT: 20, DAMAGE: 25, HEAD_DAMAGE: 100, color: '#d9d9d9' },
-  fire: { NAME: 'ALEVLİ OK', COUNT: 20, HEAD_DAMAGE: 50, DOT: 10, TICKS: 5, TICK: 1000, color: '#ff7b1c' }, // 5 sn × 10 = 50
-  poison: { NAME: 'ZEHİRLİ OK', COUNT: 20, HEAD_DAMAGE: 50, DOT: 5, TICKS: 10, TICK: 1000, color: '#7cd23a' }, // 10 sn × 5 = 50
+  normal: { NAME: 'NORMAL OK', COUNT: 30, DAMAGE: 55, HEAD_DAMAGE: 100, color: '#d9d9d9' },
+  fire: { NAME: 'ALEVLİ OK', COUNT: 15, DAMAGE: 22, HEAD_DAMAGE: 60, DOT: 8, TICKS: 4, TICK: 700, color: '#ff7b1c' }, // 22 + 32: iki ok öldürür
+  poison: { NAME: 'ZEHİRLİ OK', COUNT: 15, DAMAGE: 12, HEAD_DAMAGE: 50, DOT: 6, TICKS: 9, TICK: 700, color: '#7cd23a' }, // 12 + 54: yavaş ama en çok hasar
   KILL_BONUS: 10, // rakip öldürünce her ok türünden bu kadar
   SHOUT_EVERY: 10, // her 10. okta "YA HAK!" narası (yerin belli olur)
-  GRAVITY: 20,
-  RANGE_K: 0.8,
+  GRAVITY: 14,
+  SPEED: 62, // tam gerilmiş ok (m/sn)
   LIFETIME: 9000, // havada en fazla bu kadar uçar
   STICK: 12000, // duvara saplanan ok bu kadar görünür kalır
 };
 
 WEAPONS.awp.KICK = 1.6;
 WEAPONS.cannon.KICK = 1.8;
+
+// Eski adları yeni değerlerden türet; eksik alanlara varsayılan ver
+for (const w of Object.values(WEAPONS)) {
+  w.MOVE_MULT ??= w.SPEED_MULT ?? 1;
+  w.SPEED_MULT = w.MOVE_MULT;
+  if (typeof w.RECOIL !== 'object') w.RECOIL = { up: 0, side: 0, recover: 0 };
+  w.SPRINT_OUT_MS ??= 0;
+  w.ADS_MS ??= 220;
+  if (w.RELOAD_EMPTY_MS) w.RELOAD_TIME = w.RELOAD_EMPTY_MS;
+  if (w.HIP_SPREAD) {
+    w.SPREAD_BASE = w.HIP_SPREAD.base;
+    w.SPREAD_MOVE = w.HIP_SPREAD.move;
+    w.SPREAD_RUN = w.HIP_SPREAD.run;
+    w.SPREAD_AIR = w.HIP_SPREAD.air;
+  }
+  if (w.PELLETS) {
+    w.FALLOFF = [w.RANGE_FALL[0], w.RANGE_FALL[1]];
+    w.MIN_FALLOFF = w.RANGE_FALL[2];
+  }
+}
+
+/** Uzaklığa göre hasar çarpanı (RANGE_FALL yoksa 1) */
+export function rangeMult(w, dist) {
+  const f = w.RANGE_FALL;
+  if (!f || !(dist > f[0])) return 1;
+  if (dist >= f[1]) return f[2];
+  return 1 - ((dist - f[0]) / (f[1] - f[0])) * (1 - f[2]);
+}
+
+/** Vücut bölgesinin hasar çarpanı. zone: 'head' | 'chest' | 'body' | 'leg' */
+export function zoneMult(w, zone) {
+  if (zone === 'head') return w.HEADSHOT_MULT ?? 1;
+  if (zone === 'chest') return w.CHEST_MULT ?? 1;
+  return zone === 'leg' ? DAMAGE_ZONE.LEG : 1;
+}
+
+/** Tek merminin (pompalıda tek saçmanın) hasarı: taban × bölge × uzaklık, yuvarlanmamış */
+export const hitDamage = (w, dist, zone = 'body', base = w.DAMAGE) => base * zoneMult(w, zone) * rangeMult(w, dist);
+
+/** Şarjör değiştirme süresi: şarjörde mermi varsa kısa (taktik), boşsa uzun */
+export const reloadMs = (w, ammo) => (ammo > 0 ? w.RELOAD_MS : w.RELOAD_EMPTY_MS) ?? w.RELOAD_TIME ?? 0;
+
+/** Bütün mermiler isabet ederse öldürme süresi (ms) ve gereken atış: { shots, ms } */
+export function timeToKill(w, dist, zone = 'body', hp = PLAYER.MAX_HP) {
+  const dmg = Math.round(hitDamage(w, dist, zone) * (w.PELLETS ?? 1));
+  if (!(dmg > 0) || dist > w.RANGE) return { shots: Infinity, ms: Infinity, dmg: 0 };
+  const shots = Math.ceil(hp / dmg);
+  return { shots, ms: (shots - 1) * w.FIRE_INTERVAL, dmg };
+}
 
 // Snapshot'ta silah sırası (indeks). Yeni silahlar sona eklenir.
 export const WEAPON_ORDER = ['rifle', 'awp', 'knife', 'he', 'smoke', 'carbine', 'smg', 'lmg', 'popper', 'cannon', 'poison', 'mine', 'revolver', 'shotgun', 'bazooka', 'molotov', 'flamer', 'freezer', 'flash', 'frost', 'decoy', 'bow'];
@@ -360,7 +492,28 @@ export const FFA = {
   MAX_MAGS: 10, // yedekte en fazla bu kadar şarjör birikir
 };
 // Zıplama pedi: üstüne basınca pedin hızıyla fırlatır (harita verisinde pads: [{c:[x,y,z], r, v:[vx,vy,vz]}])
-export const PAD = { COOLDOWN: 600, MAX_VY: 18 };
+export const PAD = { COOLDOWN: 600, MAX_VY: 20 };
+
+/**
+ * Pedden uçarken yön verme: hız korunur, yalnızca yön bükülür. Geriye basan yine yavaşlar.
+ * (x, z): şimdiki yatay hız, (tx, tz): tuşların istediği hız. Dönen: yeni [x, z]
+ */
+export function padSteer(x, z, tx, tz, dt) {
+  const L = Math.hypot(x, z);
+  const T = Math.hypot(tx, tz);
+  const back = L >= 0.5 && tx * x + tz * z < -0.4 * T * L;
+  const k = Math.min(1, (L < 0.5 || back ? 1.2 : 0.6) * dt);
+  let nx = x + (tx - x) * k;
+  let nz = z + (tz - z) * k;
+  if (L < 0.5 || back) return [nx, nz];
+  const lost = L - (nx * x + nz * z) / L;
+  if (lost > 0) {
+    nx += (x / L) * lost;
+    nz += (z / L) * lost;
+  }
+  const f = Math.max(L, T) / Math.max(1e-6, Math.hypot(nx, nz));
+  return f < 1 ? [nx * f, nz * f] : [nx, nz];
+}
 export const MODE_IDS = Object.keys(MODES);
 export const DEFAULT_MODE = 'tdm';
 export const CTF = {
@@ -370,6 +523,9 @@ export const CTF = {
   RETURN_TIME: 20000, // yere düşen bayrak bu süre sonra kendiliğinden üssüne döner
 };
 // Ölenin düşürdüğü mermi kutusu: üstünden geçen her iki silahına bu kadar şarjör yedek mermi alır
+// Altın ördek: maç başladıktan FIRST ms sonra, sonra alındıkça EVERY ms'de bir en sakin köşede çıkar.
+// CLEAR: çıkarken en yakın oyuncuya en az bu kadar uzak; FAIR: takımlara uzaklık farkının cezası; BOT: botun ilgisini çeken uzaklık; STRIKE: hava desteği çıkma olasılığı
+export const DUCK = { FIRST: 25000, EVERY: 40000, CLEAR: 11, FAIR: 0.25, BOT: 18, STRIKE: 0.3 };
 export const DROP = { LIFETIME: 25000, RADIUS: 1.3, MAGS: 1 };
 // Takıma işaret (E tuşu / orta tık)
 export const MARK = { RANGE: 150, COOLDOWN: 800, LIFETIME: 5000 };
@@ -392,7 +548,7 @@ export const LIMITS = {
 };
 
 // Maçı baştan başlatma oylaması: host açar, oyuncuların (botlar hariç) yarısından fazlası EVET derse başlar
-export const VOTE = { DURATION: 20000 };
+export const VOTE = { DURATION: 20000, COOLDOWN: 45000 }; // reddedilen oylama COOLDOWN geçmeden tekrar açılamaz
 
 // Sohbet (Enter: herkese, Y: takıma)
 export const CHAT = { MAX_LEN: 120, COOLDOWN: 600 };
@@ -405,5 +561,5 @@ export const MATCH = {
   SCORE_LIMIT: 100, // varsayılan bitiş puanı (takım puanı; Herkes Tek'te oyuncu puanı)
   TIME_LIMIT: 8 * 60 * 1000, // varsayılan süre
   COUNTDOWN: 3000,
-  END_SCREEN: 12000, // maç sonu ekranı (ödüller) süresi
+  END_SCREEN: 17500, // maç sonu: son öldürme tekrarı (~5,5 sn) + ödül ekranı
 };

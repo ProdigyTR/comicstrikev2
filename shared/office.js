@@ -20,7 +20,7 @@
 // ======================================================================
 
 export function officeMap(builder) {
-  const { boxes, pads, box, rect, wall, stairs, hut } = builder();
+  const { boxes, pads, box, rect, wall, stairs, hut, pad } = builder();
   const C = {
     brick: '#a5523b',
     mortar: '#c27a5e',
@@ -71,6 +71,50 @@ export function officeMap(builder) {
     felt: '#3f8f4a',
     teamR: '#d64541',
     teamB: '#3d6fd1',
+    gardenHedge: '#4d8a45',
+    gardenHedge2: '#437d3e',
+    snack: ['#e9c46a', '#e8714f', '#2a9d8f', '#f4a261', '#8ab17d', '#9b5de5'],
+    carPaint: ['#bf3a2d', '#ecf0f1', '#34495e', '#27ae60', '#2e86de', '#f39c12', '#7f8c8d', '#8e44ad'],
+    whiteboard: '#f7f7f7',
+    appliance: '#d9d9d9',
+    waterBottle: '#9fc9e8',
+    vendCoffee: '#3b2a22',
+    coffeePanel: '#e8c48f',
+    cupPrint: '#6b3e26',
+    cupBay: '#1c1410',
+    buttons: '#c9c9c9',
+    vendSnack: '#b62a22',
+    snackPane: '#cfe3ea',
+    plasticDark: '#222224',
+    tire: '#1c1c1c',
+    courtLine: '#ffffff',
+    roadPaint: '#f2f2f2',
+    plasticBlack: '#111113',
+    gameSky: '#2b6cb0',
+    solar: '#2f5fa8',
+    billboard: '#d8cdb8',
+    gameField: '#3f934c',
+    gameHero: '#e76f51',
+    gameCloud: '#f4f1de',
+    plasticWhite: '#f6f6f5',
+    plasticDark2: '#1a1a1a',
+    sinkSteel: '#9aa3a8',
+    turnstileCap: '#2b2b2e',
+    ledGreen: '#2ecc71',
+    ledRed: '#e74c3c',
+    carGlass: '#a9c6d6',
+    headlamp: '#fff3c4',
+    tailLight: '#c0392b',
+    poleHead: '#333333',
+    concreteRoofing: '#8e8f8c',
+    acMetal: '#cfd2d4',
+    metalDark: '#3a3d40',
+    acMetal2: '#b9bcbf',
+    waterTank: '#5d7a8c',
+    ventMetal: '#a9acae',
+    awning: '#8a8d91',
+    awning2: '#7a7d81',
+    grillMetal: '#3a3a3a',
     paint: ['#6d8fc4', '#9cc08a', '#e9d38a', '#d9887a', '#8fb6c9', '#c5a3d1'],
   };
   const BX = 22; // yarı genişlik (X)
@@ -168,8 +212,8 @@ export function officeMap(builder) {
   rect(BX - 0.5, BX + 0.5, -KZ - 0.35, -GD, 0, OH, C.brick); // mutfak boyunca
   rect(BX - 0.5, BX + 0.5, -GD, 0, DOOR_H, OH - DOOR_H, C.brick);
   for (const x of [BX - 0.56, BX + 0.5]) {
-    rect(x, x + 0.06, -GD - 0.12, -GD, 0, DOOR_H + 0.1, C.door, deco);
-    rect(x, x + 0.06, -GD - 0.12, 0, DOOR_H, 0.12, C.door, deco);
+    rect(x, x + 0.06, -GD - 0.12, -GD + 0.01, 0, DOOR_H + 0.1, C.door, deco);
+    rect(x, x + 0.06, -GD - 0.12, 0, DOOR_H - 0.01, 0.12, C.door, deco);
   }
   // Uçlar: -Z ucunda koridor binadan dışarı uzar (giriş holüne açılır); +Z ucu kapalı
   const EH = 3; // giriş kapısı / koridor ağzı yüksekliği
@@ -190,8 +234,8 @@ export function officeMap(builder) {
       rect(x, c - WHW, BZ - 0.5, BZ + 0.5, NY0, NY1 - NY0, C.brick, xnm);
       winGlass.push({ min: [c - WHW, NY0, BZ - 0.05], max: [c + WHW, NY1, BZ + 0.05] }); // kırılabilir
       for (const z of [BZ - 0.56, BZ + 0.5]) {
-        rect(c - WHW - 0.1, c + WHW + 0.1, z, z + 0.06, NY0 - 0.12, 0.12, C.white2, { ...deco, ...xnm });
-        rect(c - WHW - 0.1, c + WHW + 0.1, z, z + 0.06, NY1, 0.12, C.white2, { ...deco, ...xnm });
+        rect(c - WHW - 0.1, c + WHW + 0.1, z, z + 0.06, NY0 - 0.11, 0.12, C.white2, { ...deco, ...xnm });
+        rect(c - WHW - 0.1, c + WHW + 0.1, z, z + 0.06, NY1 - 0.01, 0.12, C.white2, { ...deco, ...xnm });
       }
       x = c + WHW;
     }
@@ -203,13 +247,13 @@ export function officeMap(builder) {
   // Batı duvarı: iç yüzde derzler (pencerelerin üstünden geçmez) ve pencere çerçeveleri (iki yüzde)
   const face = -BX + 0.52;
   for (let y = 0.5; y < OH; y += 0.5) {
-    if (y > WY0 && y < WY1) for (const [a, b] of wallCols) rect(face - 0.01, face + 0.01, a, b, y - 0.02, 0.04, C.mortar, deco);
+    if (y > WY0 && y < WY1) for (const [a, b] of wallCols) if (y > 3 || a > -BZ) rect(face - 0.01, face + 0.01, a, b, y - 0.02, 0.04, C.mortar, deco);
     else rect(face - 0.01, face + 0.01, -BZ, 0, y - 0.02, 0.04, C.mortar, deco);
   }
   for (const z of WZ) {
     for (const [x0, x1] of [[face - 0.06, face + 0.04], [-BX - 0.56, -BX - 0.46]]) {
-      rect(x0, x1, z - WHW - 0.1, z + WHW + 0.1, WY0 - 0.12, 0.12, C.white2, deco); // denizlik
-      rect(x0, x1, z - WHW - 0.1, z + WHW + 0.1, WY1, 0.12, C.white2, deco); // üst kasa
+      rect(x0, x1, z - WHW - 0.1, z + WHW + 0.1, WY0 - 0.11, 0.12, C.white2, deco); // denizlik (tuğladan 1 cm taşar: titremesin)
+      rect(x0, x1, z - WHW - 0.1, z + WHW + 0.1, WY1 - 0.01, 0.12, C.white2, deco); // üst kasa
       rect(x0, x1, z - 0.04, z + 0.04, WY0, WY1 - WY0, C.white2, deco); // orta kayıt
     }
   }
@@ -220,15 +264,16 @@ export function officeMap(builder) {
   for (const [a, b] of SD) {
     // Ahşap kapı kasası (iki yüzde)
     for (const x of [-CW - 0.33, -CW + 0.03]) {
-      rect(x, x + 0.06, a - 0.12, a, 0, DOOR_H + 0.1, C.door, deco);
-      rect(x, x + 0.06, b, b + 0.12, 0, DOOR_H + 0.1, C.door, deco);
-      rect(x, x + 0.06, a - 0.12, b + 0.12, DOOR_H, 0.12, C.door, deco);
+      // (kasa duvar kesitinden 1 cm taşar: aynı düzlemde titremesin)
+      rect(x, x + 0.06, a - 0.12, a + 0.01, 0, DOOR_H + 0.1, C.door, deco);
+      rect(x, x + 0.06, b - 0.01, b + 0.12, 0, DOOR_H + 0.1, C.door, deco);
+      rect(x, x + 0.06, a - 0.12, b + 0.12, DOOR_H - 0.01, 0.12, C.door, deco);
     }
   }
 
   // Tavan donanımı (görünüm): havalandırma kanalı, klima panelleri, floresan şeritler
-  rect(-14, -11, -BZ + 1.5, -1, 5.6, 0.9, C.duct, deco);
-  for (let z = -BZ + 5; z < -2; z += 8) rect(-13.3, -11.7, z - 0.8, z + 0.8, 5.55, 0.06, C.ac, deco);
+  rect(-14, -11, -22.3, -1, 5.6, 0.9, C.duct); // katı: ara bölümün üstünde duran içine giremez; asma kattaki cam odaya da girmez
+  for (let z = -20; z < -2; z += 8) rect(-13.3, -11.7, z - 0.8, z + 0.8, 5.55, 0.06, C.ac, deco);
   for (const x of [-18, -6.5]) {
     rect(x - 0.1, x + 0.1, -BZ + 2, -1.5, 5.2, 0.1, C.lamp, deco);
     glowOver(x - 0.1, x + 0.1, -BZ + 2, -1.5, 5.2, 0.1, GLOW.lamp);
@@ -254,6 +299,8 @@ export function officeMap(builder) {
         rect(x - 0.26, x + 0.26, cz + s * 0.27, cz + s * 0.282, 0.96, 0.28, GLOW.screen, deco); // açık ekran (EMP'de söner)
         rect(x - 0.03, x + 0.03, cz + s * 0.25 - 0.03, cz + s * 0.25 + 0.03, 0.77, 0.15, C.steel2, deco);
         rect(x - 0.28, x + 0.28, cz + s * 1.25 - 0.28, cz + s * 1.25 + 0.28, 0.42, 0.08, C.chair, deco);
+        rect(x - 0.04, x + 0.04, cz + s * 1.25 - 0.04, cz + s * 1.25 + 0.04, F1, 0.4, C.steel2, deco); // ayak
+        rect(x - 0.24, x + 0.24, cz + s * 1.25 - 0.03, cz + s * 1.25 + 0.03, F1, 0.05, C.steel2, deco);
         rect(x - 0.26, x + 0.26, cz + s * 1.55 - 0.04, cz + s * 1.55 + 0.04, 0.5, 0.65, C.chair, deco);
       }
     }
@@ -268,9 +315,9 @@ export function officeMap(builder) {
   // Salonlarla ara bölüm arasındaki duvar (z = ±MB): geçit ağzı kapı
   wall('z', -MB, -BX + 0.5, -CW - 0.15, IH, [{ a: WX0 + 0.3, b: WX1 - 0.3, y0: 0, y1: DOOR_H }], C.white);
   for (const z of [-MB - 0.21, -MB + 0.15]) {
-    rect(WX0 + 0.18, WX0 + 0.3, z, z + 0.06, 0, DOOR_H + 0.1, C.door, deco);
-    rect(WX1 - 0.3, WX1 - 0.18, z, z + 0.06, 0, DOOR_H + 0.1, C.door, deco);
-    rect(WX0 + 0.18, WX1 - 0.18, z, z + 0.06, DOOR_H, 0.12, C.door, deco);
+    rect(WX0 + 0.18, WX0 + 0.31, z, z + 0.06, 0, DOOR_H + 0.1, C.door, deco);
+    rect(WX1 - 0.31, WX1 - 0.18, z, z + 0.06, 0, DOOR_H + 0.1, C.door, deco);
+    rect(WX0 + 0.18, WX1 - 0.18, z, z + 0.06, DOOR_H - 0.01, 0.12, C.door, deco);
   }
   // Geçide bakan cam duvarlar (alt 1 m dolu, 1.0–2.4 m arası cam), ortada kapı
   for (const x of [WX0, WX1]) {
@@ -280,8 +327,8 @@ export function officeMap(builder) {
     ], C.white);
     rect(x - 0.04, x + 0.04, -MB + 0.5, -MD - 0.4, 1.0, 1.4, C.glass, { glass: true });
     for (const fx of [x - 0.18, x + 0.12]) {
-      rect(fx, fx + 0.06, -MD - 0.12, -MD, 0, DOOR_H + 0.1, C.door, deco);
-      rect(fx, fx + 0.06, -MD - 0.12, 0, DOOR_H, 0.12, C.door, deco);
+      rect(fx, fx + 0.06, -MD - 0.12, -MD + 0.01, 0, DOOR_H + 0.1, C.door, deco);
+      rect(fx, fx + 0.06, -MD - 0.12, 0, DOOR_H - 0.01, 0.12, C.door, deco);
     }
   }
   // Toplantı odası zeminleri: halı (ana zeminin üstünde, çakışmasın)
@@ -290,7 +337,7 @@ export function officeMap(builder) {
   // Büyük toplantı odası (batı): uzun masa, sandalyeler, beyaz tahta, sunum ekranı
   rect(-19.6, -14.4, -0.7, 0.7, 0, 0.76, C.wood, nm);
   for (const x of [-19, -17.7, -16.3, -15]) box(x, -1.3, 0.5, 0.5, 0.5, C.chair, deco);
-  rect(-20, -15, -MB + 0.15, -MB + 0.2, 1.0, 1.4, '#f7f7f7', { ...deco, ...nm }); // beyaz tahta
+  rect(-20, -15, -MB + 0.15, -MB + 0.2, 1.0, 1.4, C.whiteboard, { ...deco, ...nm }); // beyaz tahta
   rect(-19.8, -15.2, -MB + 0.2, -MB + 0.24, 1.0, 0.04, C.steel, { ...deco, ...nm });
   rect(-19, -15.5, MB - 0.2, MB - 0.15, 1.4, 1.3, C.tv, { ...deco, ...nm }); // sunum ekranı
   // Küçük toplantı odası (doğu): yuvarlak masa havası, dört sandalye, duvarda ekran
@@ -313,7 +360,7 @@ export function officeMap(builder) {
   // Arşiv: raflar ve koliler, yazıcı
   rect(-21.2, -19, -27.4, -26.9, 0, 2.1, C.cabinet);
   rect(-21.1, -19.1, -27.3, -27, 2.1, 0.5, C.cardboard, deco);
-  rect(-14, -12.8, -27.3, -26.6, 0, 1.0, '#d9d9d9');
+  rect(-14, -12.8, -27.3, -26.6, 0, 1.0, C.appliance);
   // Asma kat platformu (arşivin çatısı + merdiven üstüne uzanan kısım)
   rect(-BX + 0.5, -9.8, -BZ + 0.5, -22, KH, 0.3, C.steel2);
   rect(-10.1, -9.8, -22.3, -22, 0, KH, C.steel); // taşıyıcı dikme
@@ -323,13 +370,13 @@ export function officeMap(builder) {
   rect(-12.7, -12.6, -BZ + 0.5, -25.4, MZ, GH, C.glass, { glass: true });
   rect(-12.7, -12.6, -23.8, -22.5, MZ, GH, C.glass, { glass: true });
   for (const [x, z] of [[-21.3, -22.55], [-12.65, -22.55], [-12.65, -25.4], [-12.65, -23.8]]) rect(x - 0.06, x + 0.06, z - 0.06, z + 0.06, MZ, GH, C.steel);
-  rect(-21.3, -12.6, -BZ + 0.5, -22.5, MZ + GH, 0.12, C.steel, deco);
+  rect(-21.3, -12.6, -BZ + 0.55, -22.5, MZ + GH, 0.12, C.steel, deco);
   box(-17, -25, 3.2, 1.3, 0.76, C.wood, { y: MZ });
   for (const dx of [-1, 0, 1]) for (const s of [-1, 1]) box(-17 + dx, -25 + s * 1.0, 0.45, 0.45, 0.45, C.chair, { ...deco, y: MZ });
   // Korkuluk: platformun salon kenarı (merdiven ağzı boş) ve doğu ucu
   rect(-BX + 0.5, -11.6, -22.12, -22, MZ, RAIL, C.rail);
   rect(-9.92, -9.8, -BZ + 0.5, -22, MZ, RAIL, C.rail);
-  for (let x = -21; x < -11.6; x += 1.1) rect(x - 0.03, x + 0.03, -22.1, -22.02, MZ, RAIL, C.steel, deco);
+  for (let x = -21; x < -11.6; x += 1.1) rect(x - 0.03, x + 0.03, -22.15, -21.97, MZ, RAIL - 0.03, C.steel, deco);
   // Metal merdiven: salondan asma kata
   stairs(-10.75, -16.6, 'z', -1, 1.5, 5.4, MZ, C.steel);
   rect(-10.04, -9.98, -22, -16.6, 0, MZ + RAIL, C.glass, { glass: true }); // merdiven yanı: katı cam korkuluk
@@ -363,7 +410,7 @@ export function officeMap(builder) {
   rect(-2.75, -2.2, -14.5, -12.1, 0, 0.45, C.darkWood);
   // Su sebili (+Z tarafında, duvar dibinde)
   rect(CW - 0.4, CW, BZ - 4.3, BZ - 3.7, 0, 1.0, C.counter, nm);
-  rect(CW - 0.35, CW - 0.05, BZ - 4.25, BZ - 3.75, 1.0, 0.45, '#9fc9e8', { ...deco, ...nm });
+  rect(CW - 0.35, CW - 0.05, BZ - 4.25, BZ - 3.75, 1.0, 0.45, C.waterBottle, { ...deco, ...nm });
 
   // ---------------- Koridor sonu (+Z, kapalı uç): kahve ve yiyecek otomatları ----------------
   // Koridorun kapalı ucundaki duvara dayalı iki otomat yan yana; önleri koridora (-Z) bakar.
@@ -372,33 +419,33 @@ export function officeMap(builder) {
   // fr: ön yüzde görünüm parçası — d: ön yüzden koridora doğru uzaklık
   const fr = (xa, xb, d0, d1, y, h, col) => rect(xa, xb, vz1 - d1, vz1 - d0, y, h, col, { ...deco, ...nm });
   // Kahve otomatı (koyu kahverengi gövde, ışıklı ön panel, fincan bölmesi)
-  rect(0.6, 2.6, vz1, vz0, 0, 2.0, '#3b2a22', nm);
-  fr(0.75, 2.45, 0, 0.02, 1.15, 0.7, '#e8c48f'); // ışıklı panel
-  fr(1.25, 1.95, 0.02, 0.03, 1.3, 0.4, '#6b3e26'); // fincan görseli
-  fr(1.25, 1.95, 0, 0.05, 0.55, 0.35, '#1c1410'); // fincan bölmesi
-  for (let i = 0; i < 4; i++) fr(0.82, 0.95, 0, 0.03, 0.95 + i * 0.09, 0.05, '#c9c9c9'); // düğmeler
+  rect(0.6, 2.6, vz1, vz0, 0, 2.0, C.vendCoffee, nm);
+  fr(0.75, 2.45, 0, 0.02, 1.15, 0.7, C.coffeePanel); // ışıklı panel
+  fr(1.25, 1.95, 0.02, 0.03, 1.3, 0.4, C.cupPrint); // fincan görseli
+  fr(1.25, 1.95, 0, 0.05, 0.55, 0.35, C.cupBay); // fincan bölmesi
+  for (let i = 0; i < 4; i++) fr(0.82, 0.95, 0, 0.03, 0.95 + i * 0.09, 0.05, C.buttons); // düğmeler
   // Yiyecek otomatı (kırmızı gövde, cam önde renkli raflar)
-  rect(-2.6, -0.6, vz1, vz0, 0, 2.0, '#b3261e', nm);
-  fr(-2.0, -0.75, 0, 0.02, 0.6, 1.25, '#cfe3ea'); // cam
-  const snack = ['#e9c46a', '#e76f51', '#2a9d8f', '#f4a261', '#8ab17d', '#9b5de5'];
+  rect(-2.6, -0.6, vz1, vz0, 0, 2.0, C.vendSnack, nm);
+  fr(-2.0, -0.75, 0, 0.02, 0.6, 1.25, C.snackPane); // cam
+  const snack = C.snack;
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 4; c++) fr(-1.93 + c * 0.29, -1.75 + c * 0.29, 0.02, 0.04, 0.68 + r * 0.29, 0.16, snack[(r * 4 + c) % snack.length]);
-    fr(-2.0, -0.75, 0.02, 0.035, 0.64 + r * 0.29, 0.02, '#8d9399');
+    fr(-2.0, -0.75, 0.02, 0.035, 0.64 + r * 0.29, 0.02, C.steel);
   }
-  fr(-2.45, -2.1, 0, 0.03, 1.2, 0.45, '#222'); // tuş takımı
-  fr(-2.0, -0.75, 0, 0.04, 0.12, 0.3, '#1c1c1c'); // alma bölmesi
+  fr(-2.45, -2.1, 0, 0.03, 1.2, 0.45, C.plasticDark); // tuş takımı
+  fr(-2.0, -0.75, 0, 0.04, 0.12, 0.3, C.tire); // alma bölmesi
 
   // ---------------- Mutfak (koridorun karşısı, tek oda, iki takıma ortak) ----------------
   // Mutfağın uç duvarları (z = ±KZ); arkası bahçe
   rect(CW + 0.3, BX + 0.5, -KZ - 0.35, -KZ + 0.15, 0, OH, C.brick); // mutfağın uç duvarları artık dış duvar (arkası bahçe)
   // Masa tenisi (ortada)
   rect(10.63, 13.37, -0.76, 0.76, 0, 0.74, C.tableTennis, nm);
-  rect(10.63, 13.37, -0.02, 0.02, 0.74, 0.01, '#ffffff', { ...deco, ...nm }); // orta çizgi
-  rect(10.63, 13.37, -0.76, -0.72, 0.74, 0.01, '#ffffff', { ...deco, ...nm });
-  rect(10.63, 13.37, 0.72, 0.76, 0.74, 0.01, '#ffffff', { ...deco, ...nm });
-  rect(11.98, 12.02, -0.9, 0.9, 0.74, 0.16, '#f2f2f2', { ...deco, ...nm }); // file
-  rect(10.4, 10.55, 0.2, 0.36, 0.76, 0.02, '#d64541', { ...deco, ...nm }); // raket
-  rect(13.45, 13.6, -0.36, -0.2, 0.76, 0.02, '#222', { ...deco, ...nm });
+  rect(10.63, 13.37, -0.02, 0.02, 0.74, 0.01, C.courtLine, { ...deco, ...nm }); // orta çizgi
+  rect(10.63, 13.37, -0.76, -0.72, 0.74, 0.01, C.courtLine, { ...deco, ...nm });
+  rect(10.63, 13.37, 0.72, 0.76, 0.74, 0.01, C.courtLine, { ...deco, ...nm });
+  rect(11.98, 12.02, -0.9, 0.9, 0.74, 0.16, C.roadPaint, { ...deco, ...nm }); // file
+  rect(10.75, 10.9, 0.2, 0.36, 0.745, 0.02, C.teamR, { ...deco, ...nm }); // raket
+  rect(13.1, 13.25, -0.36, -0.2, 0.745, 0.02, C.plasticDark, { ...deco, ...nm });
   // Langırt (aynalı): ahşap kasa, yeşil saha, çubuklar ve kırmızı/mavi oyuncular
   {
     const x0 = 7.9;
@@ -417,29 +464,29 @@ export function officeMap(builder) {
         rect(x - 0.03, x + 0.03, z - 0.025, z + 0.025, 0.89, 0.13, col, deco);
       }
     }
-    rect(x0 - 0.06, x0, z0 + 0.45, z1 - 0.45, 0.6, 0.2, '#111', deco); // kale ağzı
-    rect(x1, x1 + 0.06, z0 + 0.45, z1 - 0.45, 0.6, 0.2, '#111', deco);
+    rect(x0 - 0.06, x0, z0 + 0.45, z1 - 0.45, 0.6, 0.2, C.plasticBlack, deco); // kale ağzı
+    rect(x1, x1 + 0.06, z0 + 0.45, z1 - 0.45, 0.6, 0.2, C.plasticBlack, deco);
   }
   // TV köşeleri (aynalı, bahçe kapısının iki yanında): duvarda büyük TV (PS5 oyunu açık), sehpa, PS5, kanepe
   const TVX = BX - 0.5;
   const TZ = -6.5;
   rect(TVX - 0.1, TVX, TZ - 1.7, TZ + 1.7, 1.2, 1.9, C.tv);
-  rect(TVX - 0.12, TVX - 0.1, TZ - 1.55, TZ + 1.55, 1.3, 1.7, '#2b6cb0', deco); // ekran: gökyüzü
-  rect(TVX - 0.125, TVX - 0.12, TZ - 1.55, TZ + 1.55, 1.3, 0.55, '#3f8f4a', deco); // çimen
-  rect(TVX - 0.13, TVX - 0.125, TZ - 0.35, TZ + 0.05, 1.7, 0.55, '#e76f51', deco); // oyun karakteri
-  rect(TVX - 0.13, TVX - 0.125, TZ + 0.6, TZ + 1.2, 2.55, 0.25, '#f4f1de', deco); // bulut
+  rect(TVX - 0.12, TVX - 0.1, TZ - 1.55, TZ + 1.55, 1.3, 1.7, C.gameSky, deco); // ekran: gökyüzü
+  rect(TVX - 0.125, TVX - 0.12, TZ - 1.55, TZ + 1.55, 1.3, 0.55, C.gameField, deco); // çimen
+  rect(TVX - 0.13, TVX - 0.125, TZ - 0.35, TZ + 0.05, 1.7, 0.55, C.gameHero, deco); // oyun karakteri
+  rect(TVX - 0.13, TVX - 0.125, TZ + 0.6, TZ + 1.2, 2.55, 0.25, C.gameCloud, deco); // bulut
   rect(TVX - 0.8, TVX, TZ - 2, TZ + 2, 0, 0.5, C.wood); // TV sehpası
-  rect(TVX - 0.45, TVX - 0.33, TZ + 1.2, TZ + 1.48, 0.5, 0.42, '#f4f4f2'); // PS5 (dik): beyaz kapaklar
-  rect(TVX - 0.455, TVX - 0.325, TZ + 1.31, TZ + 1.37, 0.52, 0.38, '#111', deco); // siyah orta gövde
-  rect(TVX - 0.6, TVX - 0.2, TZ - 1.5, TZ - 0.9, 0.5, 0.06, '#1a1a1a', deco); // oyun kutuları
+  rect(TVX - 0.45, TVX - 0.33, TZ + 1.2, TZ + 1.48, 0.5, 0.42, C.plasticWhite); // PS5 (dik): beyaz kapaklar
+  rect(TVX - 0.455, TVX - 0.325, TZ + 1.31, TZ + 1.37, 0.52, 0.38, C.plasticBlack, deco); // siyah orta gövde
+  rect(TVX - 0.6, TVX - 0.2, TZ - 1.5, TZ - 0.9, 0.5, 0.06, C.plasticDark2, deco); // oyun kutuları
   // Kanepe (TV'ye bakar) + iki berjer + sehpa ve kollar
   rect(15.6, 16.6, TZ - 2.6, TZ + 2.6, 0, 0.45, C.sofa2);
   rect(15.3, 15.6, TZ - 2.6, TZ + 2.6, 0, 1.0, C.sofa2);
   rect(15.3, 16.6, TZ - 2.9, TZ - 2.6, 0, 0.7, C.sofa2);
   rect(15.3, 16.6, TZ + 2.6, TZ + 2.9, 0, 0.7, C.sofa2);
   rect(18.2, 19.4, TZ - 0.8, TZ + 0.8, 0, 0.42, C.wood);
-  rect(18.4, 18.6, TZ - 0.3, TZ - 0.1, 0.42, 0.05, '#f4f4f2', deco); // kollar (DualSense)
-  rect(18.9, 19.1, TZ + 0.15, TZ + 0.35, 0.42, 0.05, '#1a1a1a', deco);
+  rect(18.4, 18.6, TZ - 0.3, TZ - 0.1, 0.42, 0.05, C.plasticWhite, deco); // kollar (DualSense)
+  rect(18.9, 19.1, TZ + 0.15, TZ + 0.35, 0.42, 0.05, C.plasticDark2, deco);
   for (const s of [-1, 1]) {
     rect(18, 19.2, TZ + s * 2.9, TZ + s * 3.8, 0, 0.45, C.sofa2); // berjer
     rect(18, 19.2, TZ + s * 3.8, TZ + s * 4.1, 0, 0.95, C.sofa2);
@@ -448,11 +495,11 @@ export function officeMap(builder) {
   const KW = -KZ + 0.15; // uç duvarın iç yüzü
   rect(12, 20.6, KW, KW + 0.65, 0, 0.9, C.counter);
   rect(11.95, 20.65, KW, KW + 0.7, 0.9, 0.05, C.countertop, deco);
-  rect(14, 15, KW + 0.1, KW + 0.55, 0.93, 0.03, '#9aa3a8', deco); // evye
-  rect(16.2, 16.6, KW + 0.05, KW + 0.4, 0.95, 0.45, '#222', deco); // kahve makinesi
-  rect(17.4, 18.1, KW + 0.05, KW + 0.5, 0.95, 0.4, '#d9d9d9', deco); // mikrodalga
+  rect(14, 15, KW + 0.1, KW + 0.55, 0.93, 0.03, C.sinkSteel, deco); // evye
+  rect(16.2, 16.6, KW + 0.05, KW + 0.4, 0.95, 0.45, C.plasticDark, deco); // kahve makinesi
+  rect(17.4, 18.1, KW + 0.05, KW + 0.5, 0.95, 0.4, C.appliance, deco); // mikrodalga
   rect(12, 20.6, KW, KW + 0.35, 1.7, 0.75, C.counter, deco); // üst dolaplar
-  rect(20.6, 21.5, KW, KW + 0.8, 0, 2.0, '#d9d9d9'); // buzdolabı
+  rect(20.6, 21.5, KW, KW + 0.8, 0, 2.0, C.appliance); // buzdolabı
   // Bar masası + tabureler
   rect(12.6, 14.6, -11, -10.2, 0, 1.05, C.wood);
   for (const x of [12.9, 13.6, 14.3]) {
@@ -536,8 +583,8 @@ export function officeMap(builder) {
   for (let i = 0; i < 7; i++) {
     const z0 = AZ0 + i * (TW + TG);
     rect(TX - TL / 2, TX + TL / 2, z0, z0 + TW, 0, 1.0, C.steel, anm); // gövde
-    rect(TX - TL / 2, TX + TL / 2, z0 - 0.02, z0 + TW + 0.02, 1.0, 0.04, '#2b2b2e', adeco); // üst kapak
-    rect(TX - 0.45, TX - 0.3, z0 + 0.08, z0 + TW - 0.08, 1.04, 0.02, i % 2 ? '#2ecc71' : '#e74c3c', adeco); // ışık
+    rect(TX - TL / 2, TX + TL / 2, z0 - 0.02, z0 + TW + 0.02, 1.0, 0.04, C.turnstileCap, adeco); // üst kapak
+    rect(TX - 0.45, TX - 0.3, z0 + 0.08, z0 + TW - 0.08, 1.04, 0.02, i % 2 ? C.ledGreen : C.ledRed, adeco); // ışık
     if (i < 6) rect(TX - 0.04, TX + 0.04, z0 + TW, z0 + TW + TG, 0.85, 0.07, C.rail, anm); // kol: katı, yürüyerek geçilmez (üstünden atlanır)
   }
   // Hol içi: tavan lambası
@@ -555,25 +602,25 @@ export function officeMap(builder) {
   const LZA = AZ1 + 0.5; // otoparkın güney ucu (holün kuzey duvarı hizası)
   const LZB = EZ; // kuzey ucu (binanın kuzey yüzü)
   rect(-GXW, LX0, LZA, LZB, F1, 0.01, C.lot, gnm);
-  rect(R1 - 0.06, R1 + 0.06, LZA, LZB, F2, 0.004, '#f2f2f2', gnm); // kaldırım çizgisi
+  rect(R1 - 0.06, R1 + 0.06, LZA, LZB, F2, 0.004, C.roadPaint, gnm); // kaldırım çizgisi
   // car: uzunluk ekseni 'x' ya da 'z'; burun +eksen yönünde
   const car = (x, z, axis, col) => {
     const R = (u0, u1, w0, w1, y, h, c, o) => (axis === 'z' ? rect(x + w0, x + w1, z + u0, z + u1, y, h, c, o) : rect(x + u0, x + u1, z + w0, z + w1, y, h, c, o));
     R(-2.1, 2.1, -0.9, 0.9, 0.25, 0.75, col, anm); // gövde
-    R(-1.3, 0.8, -0.8, 0.8, 1.0, 0.55, '#a9c6d6', { glass: true, mirror: false }); // camlı kabin
+    R(-1.3, 0.8, -0.8, 0.8, 1.0, 0.55, C.carGlass, { glass: true, mirror: false }); // camlı kabin
     R(-1.3, 0.8, -0.8, 0.8, 1.55, 0.06, col, adeco); // tavan
     for (const s of [-1, 1]) {
-      for (const u of [-1.35, 1.35]) R(u - 0.33, u + 0.33, s * 0.92 - 0.12, s * 0.92 + 0.12, 0, 0.6, '#1c1c1c', adeco); // tekerlek
-      R(2.1, 2.13, s * 0.6 - 0.18, s * 0.6 + 0.18, 0.62, 0.15, '#fff3c4', adeco); // far
-      R(-2.13, -2.1, s * 0.6 - 0.18, s * 0.6 + 0.18, 0.66, 0.12, '#c0392b', adeco); // stop
+      for (const u of [-1.35, 1.35]) R(u - 0.33, u + 0.33, s * 0.92 - 0.12, s * 0.92 + 0.12, 0, 0.6, C.tire, adeco); // tekerlek
+      R(2.1, 2.13, s * 0.6 - 0.18, s * 0.6 + 0.18, 0.62, 0.15, C.headlamp, adeco); // far
+      R(-2.13, -2.1, s * 0.6 - 0.18, s * 0.6 + 0.18, 0.66, 0.12, C.tailLight, adeco); // stop
     }
-    R(-2.14, -2.1, -0.35, 0.35, 0.35, 0.12, '#f4f4f2', adeco); // plaka
+    R(-2.14, -2.1, -0.35, 0.35, 0.35, 0.12, C.plasticWhite, adeco); // plaka
   };
-  const carCols = ['#c0392b', '#ecf0f1', '#34495e', '#27ae60', '#2e86de', '#f39c12', '#7f8c8d', '#8e44ad'];
+  const carCols = C.carPaint;
   const BW = 2.8; // park yeri genişliği
   const nb = Math.floor((LZB - LZA) / BW);
   // Tek sıra araba (binaya yakın sıra); araç yolunun öbür yanında, eski 2. sıranın yerinde ağaçlar
-  for (let k = 0; k <= nb; k++) rect(R1 - BD, R1, LZA + k * BW - 0.06, LZA + k * BW + 0.06, F2, 0.004, '#f2f2f2', gnm);
+  for (let k = 0; k <= nb; k++) rect(R1 - BD, R1, LZA + k * BW - 0.06, LZA + k * BW + 0.06, F2, 0.004, C.roadPaint, gnm);
   for (let k = 0; k < nb; k++) {
     if ((k * 7) % 5 === 0) continue; // birkaç yer boş
     car(R1 - BD / 2, LZA + (k + 0.5) * BW, 'x', carCols[(k * 3) % carCols.length]); // burun binaya
@@ -593,15 +640,15 @@ export function officeMap(builder) {
   for (const z of lampZ) {
     rect(LPX - 0.09, LPX + 0.09, z - 0.09, z + 0.09, 0, 5.0, C.steel2);
     rect(LPX, LPX + 1.15, z - 0.05, z + 0.05, 4.9, 0.1, C.steel2, deco);
-    rect(LPX + 0.8, LPX + 1.35, z - 0.2, z + 0.2, 4.75, 0.15, '#333333', deco);
+    rect(LPX + 0.8, LPX + 1.35, z - 0.2, z + 0.2, 4.75, 0.15, C.poleHead, deco);
   }
 
   // ---------------- Çatı: korkuluklu düz çatı, klima üniteleri ve su deposu (siper), mutfak ucundan merdiven ----------------
   const RY = OH + 0.3; // çatı yüzeyi
   const PH = 1.0; // korkuluk (parapet) yüksekliği
   // Çatı kaplaması (tavan kutusunun üstünde, ayrı yükseklik)
-  rect(-BX - 0.2, CW + 0.3, -BZ - 0.2, 0, RY, 0.01, '#8e8f8c', deco);
-  rect(CW + 0.3, BX + 0.2, -KZ - 0.05, 0, RY, 0.01, '#8e8f8c', deco);
+  rect(-BX - 0.2, CW + 0.3, -BZ - 0.2, 0, RY, 0.01, C.concreteRoofing, deco);
+  rect(CW + 0.3, BX + 0.2, -KZ - 0.05, 0, RY, 0.01, C.concreteRoofing, deco);
   // Parapet: binanın çatı kenarları (aynalı); mutfak ucunda merdiven ağzı boş
   const STX = [6.2, 8.0]; // merdiven ağzı (x)
   rect(-BX - 0.5, -BX - 0.2, -BZ - 0.5, 0, RY, PH, C.brick); // salon tarafı
@@ -612,15 +659,27 @@ export function officeMap(builder) {
   rect(BX + 0.2, BX + 0.5, -KZ - 0.35, 0, RY, PH, C.brick); // mutfak dış kenarı
   // Klima üniteleri (siper)
   const acUnit = (x, z) => {
-    rect(x - 1.2, x + 1.2, z - 0.7, z + 0.7, RY, 1.25, '#cfd2d4');
-    rect(x - 0.55, x + 0.55, z - 0.55, z + 0.55, RY + 1.25, 0.02, '#3a3d40', deco); // fan
-    rect(x - 1.2, x + 1.2, z - 0.72, z - 0.7, RY + 0.2, 0.85, '#b9bcbf', deco); // panjur
+    rect(x - 1.2, x + 1.2, z - 0.7, z + 0.7, RY, 1.25, C.acMetal);
+    rect(x - 0.55, x + 0.55, z - 0.55, z + 0.55, RY + 1.25, 0.02, C.metalDark, deco); // fan
+    rect(x - 1.2, x + 1.2, z - 0.72, z - 0.7, RY + 0.2, 0.85, C.acMetal2, deco); // panjur
   };
   for (const [x, z] of [[-18, -20], [-9, -24], [-15, -11], [-6.5, -15], [-19, -4], [-9, -6]]) acUnit(x, z);
   // Su deposu (mutfak çatısında, ayaklar üstünde) ve havalandırma bacaları
   rect(12, 14.6, -10.3, -7.7, RY, 0.5, C.steel2);
-  rect(12.1, 14.5, -10.2, -7.8, RY + 0.5, 2.0, '#5d7a8c');
-  for (const [x, z] of [[17, -13], [9, -3], [-0.5, -20], [-0.5, -9]]) rect(x - 0.3, x + 0.3, z - 0.3, z + 0.3, RY, 1.1, '#a9acae');
+  rect(12.1, 14.5, -10.2, -7.8, RY + 0.5, 2.0, C.waterTank);
+  for (const [x, z] of [[17, -13], [9, -3], [-0.5, -20], [-0.5, -9]]) rect(x - 0.3, x + 0.3, z - 0.3, z + 0.3, RY, 1.1, C.ventMetal);
+  // Çatıda hayat: güneş panelleri, saksı bahçesi, helikopter pisti ve dev pano (siper ve görüş kesici)
+  for (const x of [-4.6, -10.6, -16.6]) for (const z of [-17.4]) rect(x - 1.5, x + 1.5, z - 0.7, z + 0.7, RY, 1.2, C.solar);
+  for (const [x, z] of [[-3.4, -22.4], [-13.2, -26.2], [-19.4, -14]]) {
+    rect(x - 1.3, x + 1.3, z - 0.5, z + 0.5, RY, 0.7, C.darkWood);
+    rect(x - 1.15, x + 1.15, z - 0.4, z + 0.4, RY + 0.7, 0.6, C.plant2);
+  }
+  rect(3.2, 3.5, -4.2, 4.2, RY + 0.9, 3.1, C.billboard, anm); // pano: altından ayaklar görünür
+  for (const z of [-3.6, 0, 3.6]) rect(3.28, 3.42, z - 0.09, z + 0.09, RY, 0.9, C.steel2, anm);
+  // Piknik masası (mutfak kanadı)
+  rect(8.4, 10.2, -13.2, -12.2, RY, 0.75, C.darkWood);
+  for (const z of [-13.9, -11.5]) rect(8.4, 10.2, z - 0.2, z + 0.2, RY, 0.45, C.darkWood);
+
   // Çatıya merdiven: mutfağın uç duvarının dışında (bahçeden), duvar boyunca çıkar; üstte sahanlık
   stairs(21.5, -17.35, 'x', -1, 1.6, 13.5, RY, C.steel2);
   rect(STX[0], STX[1], -18.15, -KZ - 0.35, RY - 0.3, 0.3, C.steel2); // sahanlık
@@ -641,12 +700,12 @@ export function officeMap(builder) {
   // Tente: gri kumaş, metal dikmeler ve taşıyıcı
   for (const z of [-VZ + 0.1, -2.2]) rect(VX1 - 0.18, VX1 - 0.06, z - 0.06, z + 0.06, 0, VY, C.steel2);
   rect(VX1 - 0.2, VX1, -VZ, 0, VY - 0.12, 0.12, C.steel2, deco);
-  rect(VX0, VX1 + 0.3, -VZ, 0, VY, 0.08, '#8a8d91', deco); // tente bezi
-  rect(VX1 + 0.22, VX1 + 0.3, -VZ, 0, VY - 0.35, 0.35, '#7a7d81', deco); // sarkan saçak
+  rect(VX0, VX1 + 0.3, -VZ, 0, VY, 0.08, C.awning, deco); // tente bezi
+  rect(VX1 + 0.22, VX1 + 0.3, -VZ, 0, VY - 0.35, 0.35, C.awning2, deco); // sarkan saçak
   // Masa takımı ve mangal
   rect(VX0 + 2.2, VX0 + 3.4, -5.4, -4.2, 0, 0.75, C.darkWood);
   for (const [x, z] of [[VX0 + 1.6, -4.8], [VX0 + 4.0, -4.8]]) rect(x - 0.25, x + 0.25, z - 0.25, z + 0.25, 0, 0.45, C.chair, deco);
-  rect(VX0 + 0.3, VX0 + 1.3, -VZ + 0.3, -VZ + 1.1, 0, 0.9, '#3a3a3a'); // mangal
+  rect(VX0 + 0.3, VX0 + 1.3, -VZ + 0.3, -VZ + 1.1, 0, 0.9, C.grillMetal); // mangal
 
   flipX(verStart);
 
@@ -656,6 +715,30 @@ export function officeMap(builder) {
   rect(GX - 0.1, GX + 0.1, -GZS, GZ, 0, 1.1, C.fence, anm);
   rect(-GXW, GX, GZ - 0.1, GZ + 0.1, 0, 1.1, C.fence, anm);
   rect(-GXW, GX, -GZS - 0.1, -GZS + 0.1, 0, 1.1, C.fence, anm);
+  // Çitin arkasında yüksek bahçe çiti (servi sırası): 1.1 m'lik ahşap çitin üstünden harita dışına atlanıyordu.
+  // Boyu en yakın çatıdan (salon / hol çatısı) koşup zıplayanı da tutar.
+  const HEDGE = 6.2;
+  const hedge = (x0, x1, z0, z1, i) => rect(x0, x1, z0, z1, 0, HEDGE + (i % 3) * 0.35, i % 2 ? C.gardenHedge : C.gardenHedge2, anm);
+  {
+    const nz = 20;
+    const dz = (GZ + GZS) / nz;
+    for (let i = 0; i < nz; i++) {
+      const z = -GZS + i * dz;
+      const d = (i % 2) * 0.12;
+      hedge(-GXW - 1.4, -GXW - 0.1 + d, z, z + dz, i);
+      hedge(GX + 0.1 - d, GX + 1.4, z, z + dz, i + 1);
+    }
+    const nx = 18;
+    const dx = (GX + GXW + 0.3) / nx;
+    for (let i = 0; i < nx; i++) {
+      const x = -GXW - 0.15 + i * dx;
+      const d = (i % 2) * 0.12;
+      hedge(x, x + dx, GZ + 0.1 - d, GZ + 1.4, i);
+      hedge(x, x + dx, -GZS - 1.4, -GZS - 0.1 + d, i + 1);
+    }
+    // Köşeler: iki çit sırası arasında gökyüzü görünmesin
+    for (const x of [-GXW - 1.47, GX + 0.16]) for (const z of [-GZS - 1.47, GZ]) rect(x, x + 1.31, z, z + 1.47, 0, HEDGE + 0.52, C.gardenHedge, anm);
+  }
   for (let z = -GZS; z <= GZ; z += 2) {
     for (const x of [-GXW, GX]) rect(x - 0.13, x + 0.13, z - 0.08, z + 0.08, 0, 1.3, C.darkWood, adeco);
   }
@@ -678,6 +761,10 @@ export function officeMap(builder) {
   }
 
   flipX(outStart2); // çit ve ağaçlar da (geniş taraf doğuda)
+
+  // Çit dibindeki uzun yürüyüş yolundan çatıya fırlatan pedler: ağaç sırasının iki boşluğunda
+  pad(41.2, 4.2, [-13.5, 20, -1], { mirror: false });
+  pad(41.2, -9.8, [-13.5, 20, 0], { mirror: false });
 
   // ---------------- Doğuş ve bayraklar ----------------
   const list = [[-8, -25.5], [-6.5, -25.5], [-5, -25.5], [-8, -23.5], [-6.5, -23.5], [-5, -23.5], [-7.2, -21.5], [-5.3, -21.5]];
@@ -709,6 +796,7 @@ export function officeMap(builder) {
 
   return {
     id: 'office',
+    palette: C, // renk adları: istemci hangi yüzeyin hangi doku ile boyanacağını buradan anlar
     name: 'OFİS',
     desc: 'AÇIK OFİS · MUTFAK · BAHÇE · OTOPARK',
     indoor: false, // bahçe açık hava: gökyüzü ve bulutlar

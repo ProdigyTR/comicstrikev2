@@ -1,12 +1,19 @@
-import { TEAM_INFO, WEAPONS, SLOT_OF_CAT, FLAG_STATE, TEAMS, MODES, isSolo, ARROW } from '@comic-strike/shared/constants.js';
+import { TEAM_INFO, WEAPONS, SLOT_OF_CAT, FLAG_STATE, TEAMS, MODES, isSolo, ARROW, KILLSTREAK } from '@comic-strike/shared/constants.js';
+import { t } from '../i18n.js';
 
 // Silah resmi yoksa (düşme vb.) gösterilecek metin
 const KF_TEXT = {
-  fall: '⤓ DÜŞTÜ', water: '≈ BOĞULDU',
+  strike: '✈ HAVA DESTEĞİ', fall: '⤓ DÜŞTÜ', water: '≈ BOĞULDU', suicide: '✖ PES ETTİ',
   // Yay: süreli hasarla gelen öldürme
   arrow_fire: '🔥 ALEVLİ OK', arrow_poison: '☠ ZEHİRLİ OK',
   // NEO-İST Fabrika düzenekleri
   laser: '⚡ LAZER', arm: '✊ ROBOT KOL', mech: '👣 DEV MECH', turret: '◎ TARET', robot: '⚙ ROBOT',
+};
+// Seri ödülü simgeleri (tek renk çizim)
+const REWARD_ICON = {
+  radar: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18.4 5.6"/><circle cx="15.4" cy="13.6" r="1.1" class="f"/></svg>',
+  supply: '<svg viewBox="0 0 24 24"><path d="M4 9.5h16v9.5H4zM4 9.5 6.5 6h11L20 9.5M12 11.6v5.2M9.4 14.2h5.2"/></svg>',
+  strike: '<svg viewBox="0 0 24 24"><path d="M12 3.2c1 0 1.5 1.4 1.5 3v3.4l7 4v2l-7-2v4l2 1.6v1.6L12 20l-3.5.8v-1.6l2-1.6v-4l-7 2v-2l7-4V6.2c0-1.6.5-3 1.5-3z"/></svg>',
 };
 const CHAT_LIFE = 10000; // sohbet satırı bu kadar ms sonra solar
 
@@ -22,6 +29,7 @@ function el(tag, cls, text) {
 /** Oyun içi arayüz (DOM). Değerler değişmedikçe DOM'a dokunmaz. */
 export class HUD {
   constructor() {
+    this.hits = []; // hasar yönü yayları
     this.root = $('hud');
     this.cache = {};
     this.icons = {}; // silah id -> resim (dataURL), bkz. weaponIcons.js
@@ -54,6 +62,11 @@ export class HUD {
     this.cache = {};
     $('killfeed').replaceChildren();
     $('chat-log').replaceChildren();
+    $('score-feed').replaceChildren();
+    $('damage-dirs').replaceChildren();
+    this.hits = [];
+    // Önceki maçın son duyurusu / isabeti: gizli panel yeniden görününce animasyonu baştan oynamasın
+    for (const e of this.root.querySelectorAll('.show')) e.classList.remove('show');
     this.hideEnd();
     this.respawn(null);
     this.setProtection(null);
@@ -113,7 +126,7 @@ export class HUD {
         row.append(dot, el('span', '', ARROW[tp].NAME), el('b', '', String(arrows[i])));
         box.append(row);
       });
-      box.append(el('div', 'hint', 'SOL TIK BASILI: GER · BIRAK: AT · E: OK DEĞİŞTİR'));
+      box.append(el('div', 'hint', 'SOL TIK: GER, BIRAK · SAĞ TIK: YAKINLAŞ · E: OK · R: İPTAL'));
     });
   }
 
@@ -153,7 +166,8 @@ export class HUD {
     const v = Math.round(k * 50) / 50;
     this.set('charge', v, () => {
       $('charge').classList.toggle('hidden', v <= 0);
-      $('charge-fill').style.width = `${v * 100}%`;
+      $('charge').style.setProperty('--k', v);
+      $('charge').classList.toggle('full', v >= 1);
     });
   }
 
@@ -251,6 +265,14 @@ export class HUD {
     this.set('ch', g, () => $('crosshair').style.setProperty('--gap', `${g}px`));
   }
 
+  /** Nişan alırken çizgiler çekilir, ortada küçük bir nokta kalır; hedefin üstündeyken kırmızı */
+  setCrosshairStyle(ads, foe) {
+    this.set('chs', `${ads}|${foe}`, () => {
+      $('crosshair').classList.toggle('ads', ads);
+      $('crosshair').classList.toggle('foe', foe);
+    });
+  }
+
   setCrosshairVisible(v) {
     this.set('chv', v, () => $('crosshair').classList.toggle('hidden', !v));
   }
@@ -265,14 +287,14 @@ export class HUD {
     if (!self) row.append(el('span', `kf-name ${killer.team}`, killer.name));
     row.append(this.weaponIcon(weapon));
     if (head) row.append(el('span', 'kf-hs', '⌖'));
-    for (const a of assists) {
-      row.append(el('span', 'kf-plus', '+'), el('span', `kf-name kf-assist ${a.p.team}`, a.p.name), this.weaponIcon(a.w, true));
-    }
+    // Dar ekranda satır uzamasın: tek asist adıyla, fazlası sayıyla
+    if (assists.length === 1) row.append(el('span', 'kf-plus', '+'), el('span', `kf-name kf-assist ${assists[0].p.team}`, assists[0].p.name));
+    else if (assists.length > 1) row.append(el('span', 'kf-plus', `+${assists.length}`));
     if (teamKill) row.append(el('span', 'kf-tk', 'TAKIM ATEŞİ'));
     row.append(el('span', 'kf-arrow', '➜'), el('span', `kf-name ${victim.team}`, victim.name));
     const feed = $('killfeed');
     feed.prepend(row);
-    while (feed.children.length > 5) feed.lastChild.remove();
+    while (feed.children.length > 4) feed.lastChild.remove();
     setTimeout(() => row.classList.add('fade'), 4500);
     setTimeout(() => row.remove(), 5200);
   }
@@ -283,18 +305,83 @@ export class HUD {
     node.classList.add(cls);
   }
 
-  hitmarker(kill) {
+  /** İsabet işareti: kafaya isabette sarı, öldürmede kırmızı ve büyük */
+  hitmarker(kill, head = false) {
     const h = $('hitmarker');
-    h.classList.toggle('kill', kill);
+    h.classList.toggle('kill', !!kill);
+    h.classList.toggle('head', !!head && !kill);
     this.restart(h, 'show');
   }
 
-  damage(angle) {
-    this.restart($('damage-flash'), 'show');
-    if (angle === null) return; // yönsüz hasar (düşme)
-    const d = $('damage-dir');
-    d.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
-    this.restart(d, 'show');
+  /** Nişangâhın yanında kısa puan satırı: "+100 ÖLDÜRME" */
+  score(points, label, cls = '') {
+    const feed = $('score-feed');
+    const row = el('div', `sf-row ${cls}`);
+    if (points) row.append(el('b', '', `+${points}`));
+    const one = t(`puan:${label}`); // "KILL", tabloda "KILLS"
+    row.append(el('span', '', one.startsWith('puan:') ? label : one));
+    feed.prepend(row);
+    while (feed.children.length > 4) feed.lastChild.remove();
+    setTimeout(() => row.classList.add('fade'), 1700);
+    setTimeout(() => row.remove(), 2150);
+  }
+
+  /** Seri ödülleri: have = elimdekiler, streak = şu anki seri. null: gizle */
+  setRewards(have, total = 0) {
+    const last = KILLSTREAK[KILLSTREAK.ORDER.at(-1)].NEED;
+    const streak = total ? ((total - 1) % last) + 1 : 0; // son ödülden sonra sıra baştan başlar
+    this.set('rewards', have ? `${have.join()}|${streak}` : null, () => {
+      const box = $('rewards');
+      box.classList.toggle('hidden', !have);
+      if (!have) return;
+      box.replaceChildren();
+      const next = have[have.length - 1];
+      for (const k of KILLSTREAK.ORDER) {
+        const need = KILLSTREAK[k].NEED;
+        const ready = have.includes(k);
+        const row = el('div', `rw${ready ? ' ready' : ''}`);
+        row.style.setProperty('--k', ready ? 1 : Math.min(1, streak / need));
+        const icon = el('i', '');
+        icon.innerHTML = REWARD_ICON[k];
+        row.append(icon, el('span', '', ready ? (k === next ? 'X' : '✓') : `${Math.min(streak, need)}/${need}`));
+        row.title = KILLSTREAK[k].NAME;
+        box.append(row);
+      }
+    });
+  }
+
+  /** bearing: vuranın dünyadaki yönü (null: yönsüz hasar). Yay, oyuncu döndükçe vuranı göstermeyi sürdürür. */
+  damage(bearing, yaw = 0, amount = 20) {
+    const f = $('damage-flash');
+    f.style.setProperty('--k', Math.min(1, 0.35 + amount / 60).toFixed(2));
+    this.restart(f, 'show');
+    if (bearing === null) return; // düşme vb.
+    // Aynı yönden gelen art arda hasar yeni yay açmaz, eskisini tazeler
+    let h = this.hits.find((x) => Math.abs(Math.atan2(Math.sin(x.b - bearing), Math.cos(x.b - bearing))) < 0.35);
+    if (!h) {
+      if (this.hits.length >= 4) this.hits.shift().node.remove();
+      h = { node: el('div', 'dmg-arc') };
+      $('damage-dirs').append(h.node);
+      this.hits.push(h);
+    }
+    h.b = bearing;
+    h.until = performance.now() + 1300;
+    this.restart(h.node, 'show');
+    this.turn(yaw);
+  }
+
+  /** Her karede: hasar yaylarını bakış yönüne göre döndür */
+  turn(yaw) {
+    if (!this.hits.length) return;
+    const now = performance.now();
+    this.hits = this.hits.filter((h) => {
+      if (now > h.until) {
+        h.node.remove();
+        return false;
+      }
+      h.node.style.transform = `rotate(${(h.b + yaw).toFixed(3)}rad)`;
+      return true;
+    });
   }
 
   pop(text) {
@@ -391,7 +478,7 @@ export class HUD {
         for (const r of rows.filter((x) => x.team === team).sort((a, b) => b.score - a.score || b.k - a.k)) {
           const tr = el('tr', r.id === myId ? 'me' : '');
           tr.append(
-            el('td', '', (r.nemesis ? '☠ ' : '') + (r.bot ? '🤖 ' : '') + r.name),
+            el('td', '', (r.nemesis ? '☠ ' : '') + (r.bot ? '🤖 ' : r.id === myId ? '★ ' : '') + r.name),
             el('td', '', r.k),
             el('td', '', r.a),
             el('td', '', r.d),
@@ -410,18 +497,48 @@ export class HUD {
   // ---------------- Sohbet ----------------
 
   /** Gelen sohbet satırı. m: {n, tm, t, team, dead} */
-  chatLine(m) {
-    const log = $('chat-log');
+  chatLine(m, log = $('chat-log')) {
     const row = el('div', 'chat-row');
     if (m.team) row.append(el('span', 'chat-tag', '[TAKIM]'));
     if (m.dead) row.append(el('span', 'chat-dead', '*ÖLÜ*'));
-    const name = el('span', `chat-name ${m.tm}`, `${m.n}:`);
+    // Zar ve /me satırlarında iki nokta yok: "* Kaptan dans ediyor", "🎲 Kaptan zar attı: 42"
+    const action = m.me || m.roll;
+    const name = el('span', `chat-name ${m.tm}`, action ? m.n : `${m.n}:`);
     const text = el('span', 'chat-text', m.t);
     name.dataset.noI18n = text.dataset.noI18n = ''; // oyuncunun yazdığı çevrilmez
-    row.append(name, text);
+    if (action) row.classList.add('action');
+    if (m.roll) row.append(el('span', 'chat-ico', '🎲'), name, el('span', 'chat-text', 'zar attı:'), el('b', 'chat-roll', String(m.roll)));
+    else if (m.me) row.append(el('span', 'chat-ico', '*'), name, text);
+    else row.append(name, text);
+    this.pushChat(row, log, 8);
+  }
+
+  pushChat(row, log, max) {
     log.append(row);
-    while (log.children.length > 8) log.firstChild.remove();
+    while (log.children.length > max) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
     setTimeout(() => row.classList.add('old'), CHAT_LIFE);
+  }
+
+  /**
+   * Sadece bu oyuncunun gördüğü satır (komut çıktısı). parts: 'yazı' (çevrilir) | { raw } (çevrilmez) | { hex } (renk kutusu)
+   * cls: 'good' | 'bad' | 'head' | 'cmd' | 'list'
+   */
+  systemLine(parts, cls = '', log = $('chat-log')) {
+    const row = el('div', `chat-row sys ${cls}`);
+    for (const p of parts) {
+      if (typeof p === 'string') row.append(el('span', '', p));
+      else if (p.hex) {
+        const dot = el('i', 'swatch');
+        dot.style.background = p.hex;
+        row.append(dot);
+      } else {
+        const raw = el('b', '', p.raw);
+        raw.dataset.noI18n = '';
+        row.append(raw);
+      }
+    }
+    this.pushChat(row, log, 26); // /yardım listesi sığsın
   }
 
   /** Sohbet yazma kutusu: team=true takım içi */
@@ -434,6 +551,12 @@ export class HUD {
 
   end(data, myTeam, names, myId = null) {
     const e = $('end-screen');
+    document.body.classList.add('ended'); // can, mermi, harita gizlenir; ortada kazanan dans eder
+    const line = (...kids) => {
+      const d = el('div', 'end-line');
+      d.append(...kids);
+      return d;
+    };
     if (isSolo(data.mode)) {
       // Herkes Tek: kazanan oyuncu
       const w = data.players.find((p) => p.id === data.winnerId);
@@ -441,16 +564,20 @@ export class HUD {
       const wName = w ? names.get(w.id) ?? w.name : '';
       e.replaceChildren(
         el('h1', `end-title ${w ? 'ffa' : 'draw'}`, !w ? 'BERABERE!' : me ? 'KAZANDIN!' : `${wName} KAZANDI!`),
-        el('p', 'end-sub', !w ? 'Kimse öne geçemedi.' : me ? 'HERKESİ ALT ETTİN!' : 'Bir dahaki sefere...'),
-        el('p', 'end-score', w ? `${data.mode === 'gun' ? `seviye ${w.level + 1}` : `${w.score ?? 0} puan`} · ${w.kills} öldürme` : ''),
+        line(
+          el('p', 'end-sub', !w ? 'Kimse öne geçemedi.' : me ? 'HERKESİ ALT ETTİN!' : 'Bir dahaki sefere...'),
+          el('p', 'end-score', w ? `${data.mode === 'gun' ? `seviye ${w.level + 1}` : `${w.score ?? 0} puan`} · ${w.kills} öldürme` : ''),
+        ),
       );
     } else {
       const title = data.winner === 'draw' ? 'BERABERE!' : `${TEAM_INFO[data.winner].name} KAZANDI!`;
       const won = data.winner === myTeam;
       e.replaceChildren(
         el('h1', `end-title ${data.winner}`, title),
-        el('p', 'end-sub', data.winner === 'draw' ? 'Kimse kazanamadı.' : won ? 'TAKIMIN KAZANDI!' : 'TAKIMIN KAYBETTİ!'),
-        el('p', 'end-score', `${data.scores.red} — ${data.scores.blue}`),
+        line(
+          el('p', 'end-sub', data.winner === 'draw' ? 'Kimse kazanamadı.' : won ? 'TAKIMIN KAZANDI!' : 'TAKIMIN KAYBETTİ!'),
+          el('p', 'end-score', `${data.scores.red} — ${data.scores.blue}`),
+        ),
       );
     }
     // Maç sonu ödülleri
@@ -478,6 +605,7 @@ export class HUD {
   }
 
   hideEnd() {
+    document.body.classList.remove('ended');
     $('end-screen').classList.add('hidden');
   }
 }

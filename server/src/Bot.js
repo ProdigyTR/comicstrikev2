@@ -6,9 +6,13 @@ import {
   TEAMS,
   isEnemy,
   ARROW,
+  COLLIDE,
 } from "@comic-strike/shared/constants.js";
 import { stepGrenade, throwVelocity, bowSpeed, bowPower } from "@comic-strike/shared/grenade.js";
 import { castShot } from "./HitScan.js";
+import { nearSolids } from "./Solids.js";
+import { contact, yieldSpeed } from "@comic-strike/shared/collision.js";
+import { onTrain, trainX } from "@comic-strike/shared/train.js";
 
 // Sunucu tarafında çalışan pratik botları.
 // Sunucuda oyuncu fiziği yok; botlar için harita kutularıyla basit bir çarpışmalı hareket burada yapılır:
@@ -57,11 +61,13 @@ export function botName(i) {
   return NAMES[i % NAMES.length];
 }
 
+const scratch = []; // nearSolids için geçici dizi (sonuç saklanmaz)
+
 /** Ayak noktası (x,y,z) ile gövde kutuları çakışıyor mu (basamak yüksekliğinin üstü) */
 export function hitsBody(solids, x, y, z) {
   const y0 = y + STEP;
   const y1 = y + BODY;
-  for (const b of solids) {
+  for (const b of nearSolids(solids, x, z, scratch)) {
     if (
       x + R > b.min[0] &&
       x - R < b.max[0] &&
@@ -76,10 +82,10 @@ export function hitsBody(solids, x, y, z) {
 }
 
 /** Ayağın altındaki en yüksek zemin (y+STEP'ten alçak kutuların tepesi) */
-function groundBelow(solids, x, y, z) {
+export function groundBelow(solids, x, y, z) {
   let g = -Infinity;
   const lim = y + STEP;
-  for (const b of solids) {
+  for (const b of nearSolids(solids, x, z, scratch)) {
     if (
       x + R * 0.7 > b.min[0] &&
       x - R * 0.7 < b.max[0] &&
@@ -102,7 +108,7 @@ const grids = new Map();
 function hitsBodyR(solids, x, y, z, r) {
   const y0 = y + STEP;
   const y1 = y + BODY;
-  for (const b of solids) {
+  for (const b of nearSolids(solids, x, z, scratch)) {
     if (
       x + r > b.min[0] &&
       x - r < b.max[0] &&
@@ -162,6 +168,40 @@ function nearestOk(g, i, j) {
   return null;
 }
 
+/**
+ * Yolun başlayacağı hücre. Bot bir engelin dibindeyse kendi hücresi yürünmez sayılabilir; en yakın hücre de engelin
+ * öbür yanında kalabilir (oraya düz yürünemez, bot saniyelerce engele sürtünür). Düz yürünebilen en yakın hücre seçilir.
+ */
+function startCell(g, from, solids) {
+  const [ci, cj] = cellOf(g, from[0], from[2]);
+  if (g.ok[cj * g.nx + ci]) return [ci, cj];
+  const list = [];
+  for (let j = Math.max(0, cj - 3); j <= Math.min(g.nz - 1, cj + 3); j++) {
+    for (let i = Math.max(0, ci - 3); i <= Math.min(g.nx - 1, ci + 3); i++) {
+      if (!g.ok[j * g.nx + i]) continue;
+      const [x, z] = centerOf(g, i, j);
+      list.push([Math.hypot(x - from[0], z - from[2]), i, j, x, z]);
+    }
+  }
+  list.sort((a, b) => a[0] - b[0]);
+  for (const [d, i, j, x, z] of list) {
+    const n = Math.ceil(d / 0.25);
+    let free = true;
+    for (let k = 1; k <= n && free; k++) free = !hitsBody(solids, from[0] + ((x - from[0]) * k) / n, from[1], from[2] + ((z - from[2]) * k) / n);
+    if (free) return [i, j];
+  }
+  return nearestOk(g, ci, cj);
+}
+
+/** Vagonun içindeki botun çıkış noktası: önce kapı hizası, sonra hedefin tarafındaki kapının dışı (değilse null) */
+function trainExit(train, pos, dest, now) {
+  if (!train || !onTrain(train, pos, now)) return null;
+  const x = trainX(train, now);
+  if (Math.abs(pos[0] - x) > 3.4 || Math.abs(pos[2] - train.z) > 1.2) return null; // dışında, ucuna yaslanmış
+  const out = Math.abs(pos[0] - x) < 0.35;
+  return [x, 0, train.z + (out ? (dest[2] < train.z ? -2.6 : 2.6) : 0)];
+}
+
 /** İki nokta arasındaki düz çizgi tamamen yürünebilir hücrelerden mi geçiyor */
 export function lineOk(g, ax, az, bx, bz) {
   const len = Math.hypot(bx - ax, bz - az);
@@ -182,41 +222,58 @@ export function lineOk(g, ax, az, bx, bz) {
 }
 
 /** A*: hücre merkezlerinden oluşan yol ([x,z] listesi) ya da null */
-export function findPath(g, from, to) {
-  const s = nearestOk(g, ...cellOf(g, from[0], from[2]));
+export function findPath(g, from, to, solids) {
+  const own = cellOf(g, from[0], from[2]);
+  const s = startCell(g, from, solids);
   const t = nearestOk(g, ...cellOf(g, to[0], to[2]));
   if (!s || !t) return null;
   const N = g.nx * g.nz;
   const start = s[1] * g.nx + s[0];
   const goal = t[1] * g.nx + t[0];
-  const gScore = new Float32Array(N).fill(Infinity);
-  const came = new Int32Array(N).fill(-1);
-  const closed = new Uint8Array(N);
-  const heap = []; // [f, idx]
+  // Çalışma dizileri harita başına bir kez ayrılır (her aramada yeniden ayırmak çöp üretiyordu)
+  const W = (g.work ??= { gScore: new Float32Array(N), came: new Int32Array(N), closed: new Uint8Array(N), hf: [], hi: [] });
+  const { gScore, came, closed, hf, hi } = W; // hf / hi: yığındaki [f, hücre] çiftleri
+  gScore.fill(Infinity);
+  came.fill(-1);
+  closed.fill(0);
+  hf.length = 0;
+  hi.length = 0;
+  const swap = (a, b) => {
+    const f = hf[a];
+    hf[a] = hf[b];
+    hf[b] = f;
+    const i = hi[a];
+    hi[a] = hi[b];
+    hi[b] = i;
+  };
   const push = (f, idx) => {
-    heap.push([f, idx]);
-    let k = heap.length - 1;
+    hf.push(f);
+    hi.push(idx);
+    let k = hf.length - 1;
     while (k > 0) {
       const par = (k - 1) >> 1;
-      if (heap[par][0] <= heap[k][0]) break;
-      [heap[par], heap[k]] = [heap[k], heap[par]];
+      if (hf[par] <= hf[k]) break;
+      swap(par, k);
       k = par;
     }
   };
   const pop = () => {
-    const top = heap[0];
-    const last = heap.pop();
-    if (heap.length) {
-      heap[0] = last;
+    const top = hi[0];
+    const lf = hf.pop();
+    const li = hi.pop();
+    const n = hf.length;
+    if (n) {
+      hf[0] = lf;
+      hi[0] = li;
       let k = 0;
       for (;;) {
         const l = k * 2 + 1;
         const r = l + 1;
         let m = k;
-        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (l < n && hf[l] < hf[m]) m = l;
+        if (r < n && hf[r] < hf[m]) m = r;
         if (m === k) break;
-        [heap[m], heap[k]] = [heap[k], heap[m]];
+        swap(m, k);
         k = m;
       }
     }
@@ -227,8 +284,8 @@ export function findPath(g, from, to) {
   gScore[start] = 0;
   push(h(start), start);
   let iter = 0;
-  while (heap.length && iter++ < 20000) {
-    const [, cur] = pop();
+  while (hf.length && iter++ < 20000) {
+    const cur = pop();
     if (cur === goal) break;
     if (closed[cur]) continue;
     closed[cur] = 1;
@@ -257,6 +314,7 @@ export function findPath(g, from, to) {
   const path = [];
   for (let c = goal; c !== -1 && c !== start; c = came[c])
     path.push(centerOf(g, c % g.nx, Math.floor(c / g.nx)));
+  if (s[0] !== own[0] || s[1] !== own[1]) path.push(centerOf(g, s[0], s[1])); // önce yürünebilir hücreye çık
   path.reverse();
   return path;
 }
@@ -282,9 +340,9 @@ const preferredRange = (w) => (w.kind === "melee" ? 1.2 : w.SPRAY ? 4.5 : w.PELL
 
 /**
  * Yay: hedefe düşen eğik atışın yönü ve germe oranı. Önce hedefe rahat yetecek gücü seçer, sonra alçak
- * yörüngenin açısını hesaplar (eğik atış formülü). { d, c } ya da menzil dışıysa null döner.
+ * yörüngenin açısını hesaplar (eğik atış formülü). min: en az bu kadar gerer. { d, c } ya da menzil dışıysa null döner.
  */
-function aimArrow(from, target, map) {
+function aimArrow(from, target, map, min = 0) {
   const dx = target[0] - from[0];
   const dz = target[2] - from[2];
   const H = target[1] - from[1];
@@ -293,7 +351,7 @@ function aimArrow(from, target, map) {
   const vmax = bowSpeed(map);
   // Yetmesi için gereken en düşük hız (v² = g(H + √(H²+D²))); biraz fazlası seçilir ki yörünge basık olsun
   const need = Math.sqrt(g * (H + Math.hypot(H, D)));
-  let c = 0;
+  let c = min;
   for (; c < 1; c += 0.05) if (vmax * bowPower(c) >= need * 1.25) break;
   c = Math.min(1, c);
   const v = vmax * bowPower(c);
@@ -309,6 +367,7 @@ function aimArrow(from, target, map) {
  * (from)'dan hedefe düşecek atışı birkaç açı ve güç deneyerek bulur.
  * { d, c, miss } döner (miss: tahmini ıska mesafesi).
  */
+const nearTmp = [];
 function aimThrow(from, target, w, solids) {
   const dx = target[0] - from[0];
   const dz = target[2] - from[2];
@@ -319,7 +378,7 @@ function aimThrow(from, target, w, solids) {
     for (const c of [0.2, 0.45, 0.7, 1]) {
       const d = [(dx / flat) * Math.cos(pitch), Math.sin(pitch), (dz / flat) * Math.cos(pitch)];
       const g = { p: [...from], v: throwVelocity(d, c) };
-      for (let i = 0; i < steps; i++) if (stepGrenade(g, solids) && w.IMPACT) break;
+      for (let i = 0; i < steps; i++) if (stepGrenade(g, nearSolids(solids, g.p[0], g.p[2], nearTmp)) && w.IMPACT) break;
       const miss = Math.hypot(g.p[0] - target[0], g.p[1] - target[1] - 0.5, g.p[2] - target[2]);
       if (!best || miss < best.miss) best = { d, c, miss };
     }
@@ -327,6 +386,7 @@ function aimThrow(from, target, w, solids) {
   return best;
 }
 
+const NO_TARGETS = [];
 const now = () => Date.now();
 const angleTo = (dx, dz) => Math.atan2(-dx, -dz); // istemcideki yaw ile aynı (ileri = -Z)
 
@@ -351,6 +411,9 @@ export class BotBrain {
     this.skill = BOT.SKILL_MIN + Math.random() * BOT.SKILL_RANGE; // nişan becerisi
     this.burst = 0; // mevcut seride atılan mermi
     this.aimPos = null; // gecikmeli takip edilen hedef noktası
+    this.aimVel = [0, 0]; // hedefin yumuşatılmış yatay hızı (oklar önüne atılır)
+    this.roam = null; // gidecek yer kalmayınca dolaşılan nokta
+    this.roamUntil = 0;
     this.role = Math.random() < 0.3 ? "defend" : "attack"; // CTF'de
   }
 
@@ -362,8 +425,24 @@ export class BotBrain {
     this.vy = 0;
     this.goal = null;
     this.target = null;
+    this.roam = null;
     this.stuckT = 0;
     this.path = null;
+  }
+
+  /** Çevrede min..max metre uzakta yürünebilir rastgele bir nokta (yoksa null) */
+  roamSpot(min, max) {
+    const p = this.p;
+    const g = gridFor(this.room.mapId, this.room.map, this.room.solids);
+    for (let k = 0; k < 12; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = min + Math.random() * (max - min);
+      const [i, j] = cellOf(g, p.pos[0] + Math.cos(a) * r, p.pos[2] + Math.sin(a) * r);
+      if (!g.ok[j * g.nx + i]) continue;
+      const [x, z] = centerOf(g, i, j);
+      if (Math.hypot(x - p.pos[0], z - p.pos[2]) > min * 0.6) return [x, 0, z];
+    }
+    return null;
   }
 
   /** Hedefe giden yoldaki sıradaki ara nokta */
@@ -374,19 +453,20 @@ export class BotBrain {
       Math.hypot(this.pathFor[0] - dest[0], this.pathFor[2] - dest[2]) > 2.5;
     if (!this.path || moved || now > this.repathAt) {
       const g = gridFor(this.room.mapId, this.room.map, this.room.solids);
-      this.path = findPath(g, p.pos, dest);
+      this.path = findPath(g, p.pos, dest, this.room.solids);
       this.pathFor = dest;
       this.repathAt = now + 1500 + Math.random() * 500;
     }
     const path = this.path;
     if (!path || !path.length) return dest;
-    while (
-      path.length > 1 &&
-      Math.hypot(path[0][0] - p.pos[0], path[0][1] - p.pos[2]) < 0.9
-    )
-      path.shift();
-    // Yol düz ve yürünebilirse birkaç nokta ileriye kestirme (zigzag azalsın)
     const g = gridFor(this.room.mapId, this.room.map, this.room.solids);
+    // Yaklaşılan nokta, sonrakine düz yol açıksa (ya da tam üstündeyse) geçilmiş sayılır: dar aralıkta önce hizaya girilir
+    while (path.length > 1) {
+      const d = Math.hypot(path[0][0] - p.pos[0], path[0][1] - p.pos[2]);
+      if (d > 0.9 || (d > 0.15 && !lineOk(g, p.pos[0], p.pos[2], path[1][0], path[1][1]))) break;
+      path.shift();
+    }
+    // Yol düz ve yürünebilirse birkaç nokta ileriye kestirme (zigzag azalsın)
     let k = 0;
     for (let i = Math.min(path.length - 1, 5); i > 0; i--) {
       if (lineOk(g, p.pos[0], p.pos[2], path[i][0], path[i][1])) {
@@ -399,7 +479,7 @@ export class BotBrain {
 
   /** Harita + hareketli tren */
   get solids() {
-    return this.room.solidsAt();
+    return this.room.solidsAt(this.room.now);
   }
 
   eye() {
@@ -414,13 +494,17 @@ export class BotBrain {
     const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]];
     const len = Math.hypot(d[0], d[1], d[2]);
     if (len > 70 || len < 0.01) return false;
-    const hit = castShot(
-      e,
-      [d[0] / len, d[1] / len, d[2] / len],
-      this.solids,
-      [],
-      len,
-    );
+    // Sis bulutunun arkasını göremez (dibindekini görür)
+    if (len > 2.5) {
+      const now = this.room.now ?? Date.now();
+      for (const s of this.room.smokes) {
+        if (now > s.until) continue;
+        const q = [s.p[0] - e[0], s.p[1] + 1 - e[1], s.p[2] - e[2]];
+        const u = Math.max(0, Math.min(1, (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / (len * len)));
+        if (Math.hypot(d[0] * u - q[0], d[1] * u - q[1], d[2] * u - q[2]) < WEAPONS.smoke.RADIUS * 0.8) return false;
+      }
+    }
+    const hit = castShot(e, [d[0] / len, d[1] / len, d[2] / len], this.solids, NO_TARGETS, len);
     return hit.distance >= len - 0.3;
   }
 
@@ -467,6 +551,8 @@ export class BotBrain {
       if (this.role === "defend") return bases[p.team];
       return theirs.pos;
     }
+    const duck = room.duck?.near(p);
+    if (duck) return duck;
     // Takım savaşı: en yakın canlı rakibe
     let best = null;
     let bd = Infinity;
@@ -515,8 +601,47 @@ export class BotBrain {
     return false;
   }
 
-  /** Belirtilen yöne dt kadar yürümeyi dene; engel varsa yana kaydır. Hareket ettiyse true */
-  tryMove(dx, dz, dist) {
+  /**
+   * Başka oyuncularla iç içeyse yavaşça ayrıl (birlikte doğma, takım arkadaşının koridorda itmesi, birinin kafasına düşme).
+   * Duvarın içine ya da çukura itilmez.
+   */
+  separate(dt) {
+    const p = this.p;
+    const me = { id: p.id, x: p.pos[0], y: p.pos[1], z: p.pos[2], h: BODY };
+    let px = 0;
+    let pz = 0;
+    for (const o of this.room.players.values()) {
+      if (o === p || !o.alive || Math.abs(o.pos[0] - me.x) > 1 || Math.abs(o.pos[2] - me.z) > 1) continue;
+      const c = contact(me, { id: o.id, x: o.pos[0], y: o.pos[1], z: o.pos[2], h: o.crouching ? PLAYER.CROUCH_HEIGHT : BODY }, COLLIDE.YIELD);
+      if (c?.kind === "side" && !o.isBot && !isEnemy(o, p)) {
+        // Üstüme yürüyen takım arkadaşına yol ver (dar koridorda kilitlenmesin)
+        const [a, b] = o.history.slice(-2);
+        const s = b && b.t > a.t ? (((b.x - a.x) * c.nx + (b.z - a.z) * c.nz) * 1000) / (b.t - a.t) : 0;
+        const y = yieldSpeed(c.d, s);
+        px += c.nx * y;
+        pz += c.nz * y;
+        if (y > 0) continue;
+      }
+      if (!c || (c.kind === "head" && c.pen < -0.05) || (c.kind !== "head" && c.pen <= COLLIDE.SLOP)) continue;
+      const v = c.kind === "head" ? COLLIDE.HEAD_SLIDE : Math.min(COLLIDE.PUSH_MAX, c.pen * COLLIDE.PUSH + 0.3);
+      px += c.nx * v;
+      pz += c.nz * v;
+    }
+    if (!px && !pz) return;
+    const s = this.solids;
+    const y = p.pos[1];
+    const ok = (x, z) => !hitsBody(s, x, y, z) && (y > 1.2 || groundBelow(s, x, y, z) >= y - 0.7);
+    const x = me.x + px * dt;
+    const z = me.z + pz * dt;
+    if (ok(x, z)) {
+      p.pos[0] = x;
+      p.pos[2] = z;
+    } else if (ok(x, me.z)) p.pos[0] = x;
+    else if (ok(me.x, z)) p.pos[2] = z;
+  }
+
+  /** Belirtilen yöne dt kadar yürümeyi dene; engel varsa yana kaydır (yan bileşen slide'dan büyükse). Hareket ettiyse true */
+  tryMove(dx, dz, dist, slide = 0.2) {
     const p = this.p;
     const s = this.solids;
     const nx = p.pos[0] + dx * dist;
@@ -525,9 +650,8 @@ export class BotBrain {
       if (hitsBody(s, x, p.pos[1], z)) return false;
       if (this.room.gx?.blocked([x, p.pos[1], z])) return false; // açık lazer kapıya girmez
       if (this.bumpsPlayer(x, z)) return false; // oyuncuların içinden geçilmez
-      // Uçurumdan / havuz kenarından kendiliğinden düşme
-      // (yüksekteyken serbest: çatıdan / raftan aşağı atlayabilsin)
-      if (this.vy === 0 && p.pos[1] < 1.2 && groundBelow(s, x, p.pos[1], z) < p.pos[1] - 0.7)
+      // Çukurdayken daha derine düşme (yerdeyken serbest: çatıdan / kasadan aşağı atlayabilsin)
+      if (this.vy === 0 && p.pos[1] < -0.3 && groundBelow(s, x, p.pos[1], z) < p.pos[1] - 0.7)
         return false;
       // Yüzeydeyken tünel girişine / çukura inme
       if (p.pos[1] > -0.3 && groundBelow(s, x, p.pos[1], z) < -0.3)
@@ -537,8 +661,36 @@ export class BotBrain {
       return true;
     };
     if (step(nx, nz)) return true;
-    if (Math.abs(dx) > 0.2 && step(nx, p.pos[2])) return true;
-    if (Math.abs(dz) > 0.2 && step(p.pos[0], nz)) return true;
+    if (Math.abs(dx) > slide && step(nx, p.pos[2])) return true;
+    if (Math.abs(dz) > slide && step(p.pos[0], nz)) return true;
+    return false;
+  }
+
+  /**
+   * Takılınca zıpla: (ux, uz) yönünden başlayıp çevrede alçak engelin (kanepe, kasa, yarım duvar) üstünden
+   * aşılabilen, çukura düşürmeyen ilk yöne atlar. Atladıysa true
+   */
+  hop(ux, uz) {
+    const p = this.p;
+    if (this.flight || this.vy !== 0) return false;
+    const s = this.solids;
+    const [x, y, z] = p.pos;
+    const free = (dx, dz, r, h) => !hitsBody(s, x + dx * r, y + h, z + dz * r);
+    if (!free(0, 0, 0, 0.9)) return false; // tavan alçak
+    for (const a of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.5, -2.5, 3.1]) {
+      const c = Math.cos(a);
+      const n = Math.sin(a);
+      const dx = ux * c - uz * n;
+      const dz = ux * n + uz * c;
+      if (free(dx, dz, 0.5, 0) && a !== 0) continue; // o yön zaten yürünebilir
+      if (!free(dx, dz, 0.5, 0.75) || !free(dx, dz, 1.1, 1) || !free(dx, dz, 1.7, 0.9)) continue;
+      const land = groundBelow(s, x + dx * 2.4, y + 0.6, z + dz * 2.4);
+      if (land < y - 0.9 && land < 0) continue;
+      this.flight = { x: dx * 3.8, z: dz * 3.8 };
+      this.vy = PLAYER.JUMP_VELOCITY;
+      this.path = null;
+      return true;
+    }
     return false;
   }
 
@@ -617,37 +769,50 @@ export class BotBrain {
     let enemy = null;
     let ed = Infinity;
     // Sahte kopyalar da rakip gibi görünür (kendi kopyası hariç)
-    for (const o of [...room.players.values(), ...room.decoys.values()]) {
-      if (!o.alive || o.owner === p || !isEnemy(o, p) || now < o.protectedUntil) continue;
-      const d = Math.hypot(
-        o.pos[0] - p.pos[0],
-        o.pos[1] - p.pos[1],
-        o.pos[2] - p.pos[2],
-      );
-      if (!blind && d < ed && this.canSee(o)) {
-        ed = d;
-        enemy = o;
+    for (const list of [room.players, room.decoys]) {
+      for (const o of list.values()) {
+        if (blind || !o.alive || o.owner === p || !isEnemy(o, p) || now < o.protectedUntil) continue;
+        const d = Math.hypot(o.pos[0] - p.pos[0], o.pos[1] - p.pos[1], o.pos[2] - p.pos[2]);
+        if (d < ed && this.canSee(o)) {
+          ed = d;
+          enemy = o;
+        }
       }
     }
     if (enemy !== this.target) {
       this.target = enemy;
       this.seenAt = now;
       this.burst = 0;
+      this.aimVel = [0, 0];
       this.aimPos = enemy ? [...enemy.pos] : null;
     } else if (enemy) {
       // Nişan hedefi gerçek konumu gecikmeli izler: hareket eden oyuncuyu vurmak zorlaşır
       const k = Math.min(1, dt / BOT.TRACK_LAG);
+      // aimPos gerçek konumu TRACK_LAG geriden izler: aradaki fark / gecikme = hedefin hızı
+      for (let i = 0; i < 2; i++) this.aimVel[i] = (enemy.pos[i * 2] - this.aimPos[i * 2]) / BOT.TRACK_LAG;
       for (let i = 0; i < 3; i++) this.aimPos[i] += (enemy.pos[i] - this.aimPos[i]) * k;
     }
 
     // --- Hareket ---
-    const finalDest = this.destination();
+    const carrying =
+      room.flags && Object.values(room.flags).some((f) => f.carrier === p);
     const inPit = room.map.botExits && p.pos[1] < -0.3;
+    if (enemy || inPit || now > this.roamUntil) this.roam = null;
+    let finalDest = this.roam ?? this.destination();
+    // Vardı ama kimseyi görmüyor (rakip tam üstteki katta, ya da üssünü bekliyor): dikilip durmaz, çevrede dolaşır
+    if (!enemy && !inPit && !carrying && playing && Math.hypot(finalDest[0] - p.pos[0], finalDest[2] - p.pos[2]) <= 1.2) {
+      this.roam = room.flags ? this.roamSpot(2, 6) : this.roamSpot(6, 14);
+      this.roamUntil = now + (room.flags ? 2500 : 4000);
+      finalDest = this.roam ?? finalDest;
+    }
+    // Yol ızgarası treni bilmez: vagondan kapısından çıkılır, yoksa duvarına sürtünüp durur
+    const exit = enemy ? null : trainExit(room.map.train, p.pos, finalDest, now);
     let dest = inPit
       ? finalDest
-      : this.goal && now < this.goalUntil
-        ? this.goal
-        : this.waypoint(now, finalDest);
+      : exit ??
+        (this.goal && now < this.goalUntil
+          ? this.goal
+          : this.waypoint(now, finalDest));
     let dx = dest[0] - p.pos[0];
     let dz = dest[2] - p.pos[2];
     let dist = Math.hypot(dx, dz);
@@ -656,14 +821,13 @@ export class BotBrain {
       dz = finalDest[2] - p.pos[2];
       dist = Math.hypot(dx, dz) || 1;
     }
-    const carrying =
-      room.flags && Object.values(room.flags).some((f) => f.carrier === p);
     let moving =
       playing &&
       !this.flight &&
       Math.hypot(finalDest[0] - p.pos[0], finalDest[2] - p.pos[2]) >
         (inPit ? 0.2 : 1);
     let speed = PLAYER.WALK_SPEED * 0.95;
+    let side0 = null; // çatışmada yana kayma ekseni
     // CTF'de saldıran bot çatışırken de hedefe yürür (ateş ederek); diğerleri yerinde yana kayar
     const objective =
       room.flags &&
@@ -687,6 +851,7 @@ export class BotBrain {
       dist = Math.hypot(dx, dz) || 1;
       moving = playing && !this.flight;
       speed = PLAYER.WALK_SPEED * 0.8;
+      side0 = [-ez / el, ex / el];
     } else if (Math.hypot(finalDest[0] - p.pos[0], finalDest[2] - p.pos[2]) > 8)
       speed = PLAYER.RUN_SPEED * 0.85;
 
@@ -694,12 +859,22 @@ export class BotBrain {
     if (moving) {
       const ux = dx / dist;
       const uz = dz / dist;
-      const step = speed * dt;
+      const step = Math.min(speed * dt, dist); // yakın noktanın üstünden atlayıp ileri geri salınmasın
+      // Çatışmada önü kapalıysa (havuz kenarı, korkuluk) dikilmez: yana kayar, orası da kapalıysa yön değiştirir
+      if (side0) {
+        const k = this.strafe;
+        moved = this.tryMove(ux, uz, step) || this.tryMove(side0[0] * k, side0[1] * k, step);
+        if (!moved && this.tryMove(-side0[0] * k, -side0[1] * k, step)) {
+          moved = true;
+          this.strafe = -k;
+          this.strafeFlip = now + 600 + Math.random() * 900;
+        }
+      }
       // Doğrudan, olmazsa sağa/sola açılı dene (basit engelden kaçınma)
-      for (const a of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
+      for (const a of moved ? [] : [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
         const c = Math.cos(a);
         const s = Math.sin(a);
-        if (this.tryMove(ux * c - uz * s, ux * s + uz * c, step)) {
+        if (this.tryMove(ux * c - uz * s, ux * s + uz * c, step, a === 0 && dist < 1.3 ? 0.03 : 0.2)) {
           moved = true;
           break;
         }
@@ -709,6 +884,7 @@ export class BotBrain {
       if (this.stuckT > 0.8) {
         this.stuckT = 0;
         this.path = null;
+        this.hop(ux, uz);
         const B = room.map.bounds;
         this.goal = [
           (Math.random() * 2 - 1) * B.x * 0.8,
@@ -730,6 +906,7 @@ export class BotBrain {
         );
         if (real > 2 && real > this.progDist - 0.7) {
           this.path = null;
+          this.hop(ux, uz);
           const a = Math.random() * Math.PI * 2;
           this.goal = [
             p.pos[0] + Math.cos(a) * 3,
@@ -744,6 +921,7 @@ export class BotBrain {
     }
 
     // Yerçekimi ve basamak
+    if (playing && !this.flight) this.separate(dt);
     if (playing) this.checkPad();
     const g = groundBelow(this.solids, p.pos[0], p.pos[1], p.pos[2]);
     if (this.flight) this.fly(dt);
@@ -804,12 +982,15 @@ export class BotBrain {
       if (!types.length) return;
       const e = this.eye();
       const a = this.aimPos ?? enemy.pos;
-      const aim = aimArrow(e, [a[0], a[1] + 1.1, a[2]], room.map);
+      // Becerisine göre gerer; ok yolda epey kaldığı için hedefin yürüdüğü yönün önüne atar (beceriye göre eksik)
+      const draw = 0.4 + this.skill * 0.7;
+      const T = (Math.hypot(a[0] - e[0], a[2] - e[2]) / (bowSpeed(room.map) * bowPower(draw)) + BOT.TRACK_LAG) * (0.5 + this.skill * 0.6);
+      const aim = aimArrow(e, [a[0] + this.aimVel[0] * T, a[1] + 1.1, a[2] + this.aimVel[1] * T], room.map, draw);
       if (!aim) return;
       const err = (BOT.AIM_ERR + (moved ? BOT.AIM_ERR_MOVING : 0)) * (1.6 - this.skill) * 0.8;
       for (let i = 0; i < 3; i++) aim.d[i] += (Math.random() - 0.5) * 2 * err;
       room.onShoot(p.id, { d: aim.d, c: aim.c, a: types[Math.floor(Math.random() * types.length)] });
-      p.lastShot = now + w.FIRE_INTERVAL * 2 + Math.random() * 600;
+      p.lastShot = now + w.FIRE_INTERVAL + aim.c * w.DRAW_TIME + 150 + Math.random() * 500;
       return;
     }
     if (w.kind !== "gun" || !(p.ammo[w.id] > 0)) return;

@@ -3,7 +3,7 @@ import { CHARACTERS } from '@comic-strike/shared/constants.js';
 
 // Her karakterin kendine özel duvar sticker'ı (T tuşu). Hepsi canvas ile çizilir, harici dosya yok.
 
-const INK = '#141414';
+const INK = '#3a2a35';
 
 function star(g, cx, cy, spikes, outer, inner) {
   g.beginPath();
@@ -170,8 +170,8 @@ export function drawSpray(charId, size = 256) {
   canvas.height = size;
   const g = canvas.getContext('2d');
   drips(g, size, c.color, 7 + charId.length * 13);
-  DRAW[c.id](g, size, c);
-  label(g, size, c.tag, c.accent === INK ? c.color : c.accent === '#ffffff' ? '#fff' : c.accent);
+  (DRAW[c.id] ?? DRAW.max)(g, size, c);
+  label(g, size, c.tag, c.accent === '#141414' ? c.color : c.accent === '#ffffff' ? '#fff' : c.accent);
   return canvas;
 }
 

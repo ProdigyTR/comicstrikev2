@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { toon } from './Toon.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ROPE = new THREE.CylinderGeometry(0.025, 0.025, 1, 6);
 const TIP = new THREE.ConeGeometry(0.09, 0.2, 8);
-const ROPE_MAT = new THREE.MeshBasicMaterial({ color: '#5a3a22' });
-const TIP_MAT = new THREE.MeshBasicMaterial({ color: '#2f2721' });
+const ROPE_MAT = toon('#b98a55', 'world', { tex: 'fabric' });
+const TIP_MAT = toon('#6d6a7c', 'world', { tex: 'metal', gloss: 0.6 });
 const _from = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 

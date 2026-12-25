@@ -1,6 +1,6 @@
 // Tam ekranda kilitlenen tuşlar (Ctrl/Cmd kombinasyonları dahil oyuna gelir). Escape bilerek yok.
 const GAME_KEYS = [
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyQ', 'KeyR', 'KeyT', 'KeyB', 'KeyE', 'KeyF', 'KeyN', 'KeyP', 'KeyH', 'KeyL',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyQ', 'KeyR', 'KeyT', 'KeyB', 'KeyE', 'KeyF', 'KeyN', 'KeyP', 'KeyH', 'KeyL', 'KeyG', 'KeyV', 'KeyX', 'KeyY',
   'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Tab', 'Space', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
 ];
 
@@ -18,6 +18,7 @@ export class Input {
     this.wheel = 0;
     this.dx = 0;
     this.dy = 0;
+    this.cleared = false; // bu karede tuşlar zorla bırakıldı (odak / kilit kaybı): bomba, ok kendiliğinden gitmesin
     this.locked = false;
     this.gameActive = false;
     this.autoFullscreen = true; // oyuna girince tam ekran (ayarlardan kapatılabilir)
@@ -88,6 +89,7 @@ export class Input {
   }
 
   clear() {
+    this.cleared = true;
     this.keys.clear();
     this.mouseDown = false;
     this.rightDown = false;
@@ -109,6 +111,7 @@ export class Input {
   }
 
   endFrame() {
+    this.cleared = false;
     this.pressedKeys.clear();
     this.mouseClicked = false;
     this.rightClicked = false;
