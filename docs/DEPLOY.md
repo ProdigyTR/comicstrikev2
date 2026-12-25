@@ -21,6 +21,9 @@ Oyun tek bir Node.js uygulamasıdır: aynı sunucu hem oyun dosyalarını hem So
 
 > Ücretsiz katmanda sunucu 15 dakika kullanılmazsa uyur. İlk açılış yaklaşık 1 dakika sürebilir.
 
+### Kalıcı istatistikler
+Ücretsiz katmanda disk kalıcı değildir: sunucu uyuyunca `/rank` tablosu silinir. Ücretsiz bir Postgres veritabanı aç (ör. https://neon.tech) ve bağlantı adresini Render'da **Environment → `DATABASE_URL`** olarak ekle. Tablo kendiliğinden oluşur. `/api/health` içinde `"stats":"db"` görünüyorsa çalışıyordur. Adres şifre içerir, depoya yazma.
+
 ## Seçenek B: Railway / Fly.io / kendi VPS'in
 Aynı iki komut yeterli:
 ```

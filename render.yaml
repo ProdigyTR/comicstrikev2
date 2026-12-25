@@ -12,3 +12,5 @@ services:
         value: "22"
       - key: MIN_PLAYERS
         value: "2"
+      - key: DATABASE_URL # Postgres adresi (ör. Neon). Boşsa istatistikler her uykuda silinir
+        sync: false

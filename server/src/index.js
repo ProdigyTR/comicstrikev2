@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GAME_NAME, SERVER_PORT } from '@comic-strike/shared/constants.js';
 import { RoomManager } from './RoomManager.js';
 import { StatsStore } from './StatsStore.js';
+import { StatsDb } from './StatsDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || SERVER_PORT;
@@ -20,12 +21,14 @@ const io = new Server(httpServer, {
   maxHttpBufferSize: 64 * 1024, // oyun mesajları küçük; dev paketler reddedilir
 });
 
-// Kalıcı istatistikler (nick başına). STATS_FILE ile başka yere yazılabilir.
-const stats = new StatsStore({ file: path.resolve(process.env.STATS_FILE || path.join(__dirname, '../data/stats.json')), delay: 15000, cacheMs: 1000 });
+// Kalıcı istatistikler (nick başına). DATABASE_URL varsa Postgres'te, yoksa dosyada (STATS_FILE ile yeri değişir).
+const db = process.env.DATABASE_URL ? new StatsDb({ url: process.env.DATABASE_URL }) : null;
+const stats = new StatsStore({ db, file: db ? null : path.resolve(process.env.STATS_FILE || path.join(__dirname, '../data/stats.json')), delay: 15000, cacheMs: 1000 });
+db?.start(stats);
 const rooms = new RoomManager(io, stats);
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, name: GAME_NAME, players: io.engine.clientsCount, rooms: rooms.count });
+  res.json({ ok: true, name: GAME_NAME, players: io.engine.clientsCount, rooms: rooms.count, stats: db ? (db.ready ? 'db' : 'db-bekliyor') : 'file' });
 });
 
 /** Sıralama: ?sort=xp|kills|kd|headshots|accuracy|wins|streak|longest&limit=50&nick=...&q=... */
@@ -52,15 +55,20 @@ httpServer.listen(PORT, () => {
   console.log(`${GAME_NAME} sunucusu çalışıyor: http://localhost:${PORT}`);
 });
 
-// Kapanırken bekleyen istatistikleri yaz
+/** Kapanırken bekleyen istatistikleri yaz (veritabanı yanıt vermezse en fazla 8 sn beklenir) */
+let closing = false;
+async function shutdown(code) {
+  if (closing) return;
+  closing = true;
+  stats.flush();
+  if (db) await Promise.race([db.close().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+  process.exit(code);
+}
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) {
-  process.on(sig, () => {
-    stats.flush();
-    process.exit(0);
-  });
+  process.on(sig, () => shutdown(0));
 }
 process.on('exit', () => stats.flush());
 process.on('uncaughtException', (err) => {
   console.error('[hata] beklenmeyen hata, sunucu kapanıyor:', err);
-  process.exit(1); // 'exit' olayı istatistikleri yazar
+  shutdown(1);
 });

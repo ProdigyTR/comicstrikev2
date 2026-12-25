@@ -1,4 +1,5 @@
 // Kalıcı istatistikler (nick başına). Tek JSON dosyası; yazma ertelenir (debounce) ve atomiktir (geçici dosya + rename).
+// Sunucu diski kalıcı değilse kayıtlar Postgres'te tutulur (bkz. StatsDb.js).
 // Bozuk dosya .bak olarak saklanır, sunucu temiz başlar. Hesap / şifre yoktur: aynı nick'i yazan aynı kaydı kullanır.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,8 +41,9 @@ const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 
 export class StatsStore {
   /** file: null → sadece bellekte (testler) */
-  constructor({ file = null, max = 5000, delay = 3000, cacheMs = 0, log = console } = {}) {
+  constructor({ file = null, db = null, max = 5000, delay = 3000, cacheMs = 0, log = console } = {}) {
     this.file = file;
+    this.db = db; // StatsDb: verilirse dosya yerine veritabanı
     this.max = max;
     this.delay = delay;
     this.cacheMs = cacheMs; // sıralama en az bu kadar süre yeniden hesaplanmaz
@@ -162,6 +164,19 @@ export class StatsStore {
       r = this.blank(name.replace(/\s+/g, ' ').trim(), now);
       this.recs.set(key, r);
     }
+    this.apply(r, name, delta, now);
+    if (this.db) {
+      let p = this.db.pending.get(key);
+      if (!p) this.db.pending.set(key, (p = this.blank(name, now)));
+      this.apply(p, name, delta, now);
+      this.db.schedule();
+    }
+    this.touch();
+    return r;
+  }
+
+  /** Artışı bir kayda işle */
+  apply(r, name, delta, now) {
     r.name = name.replace(/\s+/g, ' ').trim(); // en son yazılış görünür
     r.lastSeen = now;
     for (const f of Object.keys(delta)) {
@@ -169,8 +184,22 @@ export class StatsStore {
       r[f] = MAX_FIELDS.has(f) ? Math.max(r[f], delta[f]) : r[f] + delta[f];
     }
     if (delta.weapon && Object.hasOwn(WEAPONS, delta.weapon)) r.weapons[delta.weapon] = (r.weapons[delta.weapon] ?? 0) + 1;
-    this.touch();
+  }
+
+  /** İki kaydın toplamı (b daha yeni) */
+  merge(a, b) {
+    const r = this.blank(b.name, 0);
+    for (const f of STAT_FIELDS) r[f] = MAX_FIELDS.has(f) || f === 'lastSeen' ? Math.max(a[f], b[f]) : a[f] + b[f];
+    r.firstSeen = Math.min(a.firstSeen || b.firstSeen, b.firstSeen || a.firstSeen);
+    for (const w of [a.weapons, b.weapons]) for (const k of Object.keys(w)) r.weapons[k] = (r.weapons[k] ?? 0) + w[k];
     return r;
+  }
+
+  /** Veritabanından gelen güncel kaydı yerine koy */
+  put(key, r) {
+    if (!this.recs.has(key) && this.recs.size >= this.max) return;
+    this.recs.set(key, r);
+    this.rev++;
   }
 
   /** Yer aç: en düşük XP'li, eşitse en uzun süredir görülmeyen %2 silinir */
